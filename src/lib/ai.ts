@@ -27,7 +27,7 @@ export const TOOLS: Tool[] = [
   tool('page', 'Add, copy, open or delete a page. Pages count from 1.', { action: { ...S, enum: ['add', 'copy', 'open', 'delete'] }, number: N }, ['action']),
   tool('use_layout', 'Add a ready-made layout as a new page, or on this page if it is empty. Layouts: ' + TEMPLATES.map(t => `${t.id} (${t.name}, ${t.tag})`).join('; '), { layout: { ...S, enum: TEMPLATES.map(t => t.id) } }, ['layout']),
 ]
-export const GUIDE = `You are designing together with a person in Daub, on a live canvas they can see and edit at the same time.
+export const GUIDE = `You are designing together with a person in Canwow, on a live canvas they can see and edit at the same time.
 Read the design first and build on what is there. Never restart their work unless they ask. Locked items are theirs: design around them.
 Make one clear idea per page: one focal point, strong size contrast, generous margins, two fonts at most, and few colours. Prefer their brand colours and fonts.
 Write real, specific copy, never placeholder text, and do not invent facts, prices, dates or contact details: leave an obvious blank such as "Your price" instead.
@@ -78,7 +78,7 @@ async function run(name: string, a: any): Promise<ToolResult> {
   const def = TOOLS.find(t => t.name === name); if (!def) throw new Error(`No tool called ${name}`)
   for (const k of def.inputSchema.required) if (a[k] === undefined) throw new Error(`${k} is missing`)
   for (const [k, v] of Object.entries(a)) if (def.inputSchema.properties[k]?.type === 'array' && !Array.isArray(v)) throw new Error(`${k} must be a list`)
-  if (name === 'create_design') { if (!host.create) throw new Error('Daub is still starting'); const f = FORMATS.find(x => x.id === a.format) ?? { name: 'Untitled', w: num(a.w) ?? 1080, h: num(a.h) ?? 1080, dpi: 96 }; if (f.w < 40 || f.h < 40 || f.w > 8000 || f.h > 8000) throw new Error('Sizes run from 40 to 8000 px'); host.engine = null; await host.create(String(a.name ?? f.name).slice(0, 80), Math.round(f.w), Math.round(f.h), f.dpi); for (let i = 0; i < 100 && !host.engine; i++) await new Promise(r => setTimeout(r, 50)); if (!host.engine) throw new Error('The design did not open'); return { text: `Opened a blank ${f.w} × ${f.h} design.` } }
+  if (name === 'create_design') { if (!host.create) throw new Error('Canwow is still starting'); const f = FORMATS.find(x => x.id === a.format) ?? { name: 'Untitled', w: num(a.w) ?? 1080, h: num(a.h) ?? 1080, dpi: 96 }; if (f.w < 40 || f.h < 40 || f.w > 8000 || f.h > 8000) throw new Error('Sizes run from 40 to 8000 px'); host.engine = null; await host.create(String(a.name ?? f.name).slice(0, 80), Math.round(f.w), Math.round(f.h), f.dpi); for (let i = 0; i < 100 && !host.engine; i++) await new Promise(r => setTimeout(r, 50)); if (!host.engine) throw new Error('The design did not open'); return { text: `Opened a blank ${f.w} × ${f.h} design.` } }
   const e = host.engine; if (!e) throw new Error('No design is open. Use create_design, or ask the person to open one.')
   if ((e.active as any)?.isEditing) (e.active as any).exitEditing()
   if (CHANGES.has(name)) e.beginAi()

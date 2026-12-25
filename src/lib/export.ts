@@ -4,7 +4,7 @@ import { assetIdsIn, getAsset, putAsset, toDataUrl } from './db'
 import { toHex } from './layout'
 import { uid } from './types'
 import { Capacitor } from '@capacitor/core'
-export type Kind = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg' | 'pptx' | 'mp4' | 'gif' | 'daub'
+export type Kind = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg' | 'pptx' | 'mp4' | 'gif' | 'canwow'
 export interface Opts { scale: number; transparent: boolean; bleed: boolean; quality: number; pages: number[] }
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'design'
 export async function deliver(b: Blob, name: string) {
@@ -26,7 +26,7 @@ async function many(files: [string, Blob][], name: string) {
 }
 export async function exportDoc(d: Doc, kind: Kind, o: Opts, tick: (n: number) => void) {
   const pages = o.pages.map(i => d.pages[i]), name = clean(d.name), nm = (i: number, x: string) => pages.length > 1 ? `${name} ${i + 1}.${x}` : `${name}.${x}`
-  if (kind === 'daub') return deliver(await packDoc(d), name + '.daub')
+  if (kind === 'canwow') return deliver(await packDoc(d), name + '.canwow')
   if (kind === 'png' || kind === 'jpg' || kind === 'webp') {
     const out: [string, Blob][] = []; for (const [i, p] of pages.entries()) { out.push([nm(i, kind), await raster(p, d, o.scale, kind === 'jpg' ? 'image/jpeg' : 'image/' + kind, o.quality, o.transparent && kind !== 'jpg')]); tick((i + 1) / pages.length) } return many(out, name)
   }
@@ -79,11 +79,11 @@ export async function exportDoc(d: Doc, kind: Kind, o: Opts, tick: (n: number) =
 }
 export async function packDoc(d: Doc) {
   const assets: Record<string, string> = {}; for (const id of assetIdsIn(JSON.stringify(d.pages))) { const b = await getAsset(id); if (b) assets[id] = await toDataUrl(b) }
-  return new Blob([JSON.stringify({ daub: 1, doc: d, assets })], { type: 'application/json' })
+  return new Blob([JSON.stringify({ canwow: 1, doc: d, assets })], { type: 'application/json' })
 }
 export async function unpackDoc(f: Blob): Promise<Doc> {
-  let x: any; try { x = JSON.parse(await f.text()) } catch { throw new Error('This is not a Daub file') }
-  if (x?.daub !== 1 || !Array.isArray(x.doc?.pages) || !x.doc.pages.length) throw new Error('This is not a Daub file')
+  let x: any; try { x = JSON.parse(await f.text()) } catch { throw new Error('This is not a Canwow file') }
+  if ((x?.canwow ?? x?.daub) !== 1 || !Array.isArray(x.doc?.pages) || !x.doc.pages.length) throw new Error('This is not a Canwow file')
   let pages = JSON.stringify(x.doc.pages)
   for (const [id, u] of Object.entries(x.assets ?? {})) { if (!/^[a-z0-9]+$/.test(id) || !String(u).startsWith('data:image/')) continue; const n = await putAsset(await (await fetch(u as string)).blob()); pages = pages.replaceAll('asset:' + id, 'asset:' + n) }
   return { ...x.doc, id: uid(), updated: Date.now(), pages: JSON.parse(pages) }

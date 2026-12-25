@@ -33,7 +33,7 @@ function Home({ start, open }: { start: (d: Doc) => void; open: (id: string) => 
   const load = () => listDocs().then(setDocs, () => setDocs([])); useEffect(() => { load() }, [])
   const has = (s: string) => s.toLowerCase().includes(q.toLowerCase()), mine = (docs ?? []).filter(d => has(d.name)), temps = TEMPLATES.filter(t => (has(t.name) || has(t.tag)) && (tag === 'All' || t.tag === tag))
   return <main className="home">
-    <header><h1>Daub</h1><label className="find"><Search size={17} /><input type="search" placeholder="Search" aria-label="Search designs" value={q} onChange={e => setQ(e.target.value)} /></label><button className="primary" onClick={() => setMake(true)}><Plus size={18} />New design</button></header>
+    <header><h1>Canwow</h1><label className="find"><Search size={17} /><input type="search" placeholder="Search" aria-label="Search designs" value={q} onChange={e => setQ(e.target.value)} /></label><button className="primary" onClick={() => setMake(true)}><Plus size={18} />New design</button></header>
     {mine.length > 0 && <section><h2>Yours</h2><div className="grid">{mine.map(d => <button key={d.id} className="tile" onClick={() => open(d.id)} onContextMenu={e => { e.preventDefault(); setSel(d) }}><span className="pic" style={{ aspectRatio: `${d.w}/${d.h}` }}>{d.thumb && <img src={d.thumb} alt="" />}</span><b>{d.name}</b></button>)}</div></section>}
     {(temps.length > 0 || !q) && <section><div className="head"><h2>Start from a layout</h2><Seg label="Kind" options={TEMPLATE_TAGS} value={tag} onPick={setTag} /></div><div className="grid">{temps.map(t => <button key={t.id} className="tile" onClick={() => start(fresh(t.name, t.w, t.h, FORMATS.find(f => f.w === t.w && f.h === t.h)?.dpi, t.pages.map(newPage)))}><TemplateThumb t={t} /><b>{t.name}</b></button>)}</div></section>}
     {q && !mine.length && !temps.length && <p className="empty">Nothing called “{q}”.</p>}
@@ -48,6 +48,6 @@ function NewDesign({ onClose, start }: { onClose: () => void; start: (d: Doc) =>
   const ok = +w >= 40 && +h >= 40 && +w <= 8000 && +h <= 8000
   return <Modal title="New design" onClose={onClose}><div className="formats">{FORMATS.map((f: Format) => <button key={f.id} onClick={() => start(fresh(f.name, f.w, f.h, f.dpi))}><i style={{ aspectRatio: `${f.w}/${f.h}`, [f.w > f.h ? 'width' : 'height']: 40 }} />{f.name}</button>)}</div>
     <form className="inline" onSubmit={e => { e.preventDefault(); if (ok) start(fresh('Untitled', Math.round(+w), Math.round(+h))) }}><input aria-label="Width in pixels" inputMode="numeric" value={w} onChange={e => setW(e.target.value)} /><span>×</span><input aria-label="Height in pixels" inputMode="numeric" value={h} onChange={e => setH(e.target.value)} /><span>px</span><button disabled={!ok}>Use this size</button></form>
-    <button className="text" onClick={async () => { const [f] = await pick('.daub,application/json'); if (f) try { start(await unpackDoc(f)) } catch (e: any) { toast(e.message) } }}>Open a Daub file</button></Modal>
+    <button className="text" onClick={async () => { const [f] = await pick('.canwow,.daub,application/json'); if (f) try { start(await unpackDoc(f)) } catch (e: any) { toast(e.message) } }}>Open a Canwow file</button></Modal>
 }
 import { useApp as useApp2 } from './bits'

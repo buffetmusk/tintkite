@@ -1,7 +1,7 @@
 import { openDB } from 'idb'
 import type { Brand, Doc } from './types'
 import { uid } from './types'
-const db = openDB('daub', 1, { upgrade(d) {
+const db = openDB('canwow', 1, { upgrade(d) {
   d.createObjectStore('docs', { keyPath: 'id' }); d.createObjectStore('assets'); d.createObjectStore('kv')
   d.createObjectStore('versions', { keyPath: 'id' }).createIndex('doc', 'doc')
 } })

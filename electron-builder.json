@@ -1,6 +1,6 @@
 {
-  "appId": "app.daub.studio",
-  "productName": "Daub",
+  "appId": "app.canwow.studio",
+  "productName": "Canwow",
   "directories": {
     "output": "release",
     "buildResources": "build"
@@ -26,7 +26,7 @@
     "oneClick": false,
     "perMachine": false,
     "allowToChangeInstallationDirectory": true,
-    "artifactName": "Daub-Setup-${version}.${ext}"
+    "artifactName": "Canwow-Setup-${version}.${ext}"
   },
   "npmRebuild": false,
   "electronLanguages": [

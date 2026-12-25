@@ -1,8 +1,9 @@
-# Daub
+# Canwow
 
 A free design studio for Windows and iPhone/iPad. Everything runs and saves on the device. No account, watermark or paid tier.
 
 ```bash
+git clone https://github.com/buffetmusk/canwow && cd canwow
 npm install
 npm run dev          # in the browser
 npm run desktop      # desktop app
@@ -14,7 +15,7 @@ npm run ios:sync     # then npm run ios:open (needs Xcode)
 ```
 
 ## Design with AI
-- **Claude and Gemini plans:** Daub runs a local MCP server (`127.0.0.1:47615`, token protected). The person's own Claude Code or Gemini CLI connects to it. Neither company allows other apps to offer their login.
+- **Claude and Gemini plans:** Canwow runs a local MCP server (`127.0.0.1:47615`, token protected). The person's own Claude Code or Gemini CLI connects to it. Neither company allows other apps to offer their login.
 - **ChatGPT plan:** Sign in with ChatGPT, which OpenAI opens to open-source and personal local apps. A paid or hosted version needs OpenAI's approval first.
 - **API key:** any of the three, on every device.
 
@@ -23,6 +24,8 @@ Locked items cannot be changed by AI, and "Undo all" restores the design as it w
 ## Where things are
 `src/lib/engine.ts` canvas, history, motion · `src/lib/ai.ts` AI design tools · `src/lib/templates*.ts` layouts · `src/lib/export.ts` exports · `electron/` desktop shell · `ios/` iOS project
 
+Canwow is an independent project. It is not affiliated with or endorsed by Canva, Anthropic, OpenAI or Google.
+
 MIT. Built on Fabric.js (MIT). Icons: Lucide (ISC). Fonts: SIL OFL. Background removal: ormbg (Apache 2.0), downloaded on first use.
 
-Set `DAUB_HIDDEN=1` to run desktop checks without showing a window.
+Set `CANWOW_HIDDEN=1` to run desktop checks without showing a window.

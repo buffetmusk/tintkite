@@ -1,9 +1,9 @@
 {
-  "name": "daub",
-  "productName": "Daub",
+  "name": "canwow",
+  "productName": "Canwow",
   "version": "0.1.0",
   "description": "Free, offline design studio for Windows and iOS",
-  "author": "Daub",
+  "author": "Canwow",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",

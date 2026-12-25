@@ -2,7 +2,7 @@
 
 Please report problems privately through this repository's Security tab, not in a public issue.
 
-What Daub sends over the internet:
+What Canwow sends over the internet:
 - Designs, fonts and photos stay on the device.
 - Photo search words go to Openverse, and photos load from their hosts.
 - The background-removal model downloads once from Hugging Face. Photos are processed on the device.

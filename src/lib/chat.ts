@@ -1,7 +1,7 @@
 import { GUIDE, runTool, TOOLS } from './ai'
 export type Provider = 'Claude' | 'ChatGPT' | 'Gemini'
 interface Desk { ai: { info(): Promise<{ url: string; token: string; error?: string; client: string; chatgpt: string }>; tools(t: any): void; onCall(f: (n: string, a: any) => Promise<any>): void; onStatus(f: () => void): void; signIn(): Promise<string>; signOut(): Promise<string>; respond(body: any): Promise<any>; getKey(p: string): Promise<string>; setKey(p: string, k: string): Promise<void> } }
-export const desk = (window as any).daubDesktop as Desk | undefined
+export const desk = (window as any).canwowDesktop as Desk | undefined
 /* On Windows keys sit in the system's encrypted store. Elsewhere they last until the app closes and are never written down. */
 const session = new Map<string, string>()
 export const getKey = async (p: Provider) => (desk ? desk.ai.getKey(p) : session.get(p) ?? '')

@@ -15,7 +15,8 @@
     "desktop": "vite build && electron .",
     "dist:win": "vite build && electron-builder --win nsis --x64 --publish never",
     "ios:sync": "vite build && cap sync ios",
-    "ios:open": "cap open ios"
+    "ios:open": "cap open ios",
+    "licenses": "node scripts/notices.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",
@@ -65,5 +66,6 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
-  }
+  },
+  "private": true
 }

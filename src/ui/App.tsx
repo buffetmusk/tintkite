@@ -29,7 +29,7 @@ export function App() {
   </Ctx.Provider>
 }
 function Home({ start, open }: { start: (d: Doc) => void; open: (id: string) => void }) {
-  const [docs, setDocs] = useState<Doc[] | null>(null), [q, setQ] = useState(''), [tag, setTag] = useState('All'), [make, setMake] = useState(false), [sel, setSel] = useState<Doc | null>(null)
+  const [docs, setDocs] = useState<Doc[] | null>(null), [q, setQ] = useState(''), [tag, setTag] = useState('All'), [make, setMake] = useState(false), [sel, setSel] = useState<Doc | null>(null), [lic, setLic] = useState('')
   const load = () => listDocs().then(setDocs, () => setDocs([])); useEffect(() => { load() }, [])
   const has = (s: string) => s.toLowerCase().includes(q.toLowerCase()), mine = (docs ?? []).filter(d => has(d.name)), temps = TEMPLATES.filter(t => (has(t.name) || has(t.tag)) && (tag === 'All' || t.tag === tag))
   return <main className="home">
@@ -37,6 +37,8 @@ function Home({ start, open }: { start: (d: Doc) => void; open: (id: string) => 
     {mine.length > 0 && <section><h2>Yours</h2><div className="grid">{mine.map(d => <button key={d.id} className="tile" onClick={() => open(d.id)} onContextMenu={e => { e.preventDefault(); setSel(d) }}><span className="pic" style={{ aspectRatio: `${d.w}/${d.h}` }}>{d.thumb && <img src={d.thumb} alt="" />}</span><b>{d.name}</b></button>)}</div></section>}
     {(temps.length > 0 || !q) && <section><div className="head"><h2>Start from a layout</h2><Seg label="Kind" options={TEMPLATE_TAGS} value={tag} onPick={setTag} /></div><div className="grid">{temps.map(t => <button key={t.id} className="tile" onClick={() => start(fresh(t.name, t.w, t.h, FORMATS.find(f => f.w === t.w && f.h === t.h)?.dpi, t.pages.map(newPage)))}><TemplateThumb t={t} /><b>{t.name}</b></button>)}</div></section>}
     {q && !mine.length && !temps.length && <p className="empty">Nothing called “{q}”.</p>}
+    <footer><button className="text" onClick={() => fetch('./licenses.txt').then(r => r.text()).then(setLic)}>Free and open source</button></footer>
+    {lic && <Modal title="Licences" onClose={() => setLic('')}><pre>{lic}</pre></Modal>}
     {make && <NewDesign onClose={() => setMake(false)} start={start} />}
     {sel && <Modal title={sel.name} onClose={() => setSel(null)}><div className="stack"><button onClick={async () => { await putDoc({ ...sel, id: uid(), name: sel.name + ' copy', updated: Date.now() }); setSel(null); load() }}>Duplicate</button><button className="danger" onClick={async () => { await dropDoc(sel.id); setSel(null); load() }}>Delete for good</button></div></Modal>}
   </main>

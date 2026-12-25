@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { BarChart3, ChevronLeft, Image, LayoutTemplate, Palette, Pencil, Play, Plus, Redo2, Search, Shapes as ShapesI, SlidersHorizontal, Sparkles, Type, Undo2, Files, Maximize } from 'lucide-react'
+import { FORMATS, uid, type Doc, type Page } from '../lib/types'
+import { addVersion, putDoc, versions, type Version } from '../lib/db'
+import { Engine, isText, motionPlayer, newPage, thumb } from '../lib/engine'
+import { contrast, fillFields, parseCsv, refitPage, toHex } from '../lib/layout'
+import { exportDoc, type Kind } from '../lib/export'
+import { Btn, Modal, Num, pick, useApp } from './bits'
+import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } from './Panels'
+import { Inspector } from './Inspector'
+import { AiPanel } from './AiPanel'
+import { host } from '../lib/ai'
+const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Photos', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
+export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; onOpen: (d: Doc) => void }) {
+  const { toast } = useApp(), e = useMemo(() => new Engine({ ...doc }), []), stage = useRef<HTMLDivElement>(null), [ready, setReady] = useState(false)
+  const [panel, setPanel] = useState(''), [modal, setModal] = useState(''), [sheet, setSheet] = useState<'' | 'edit' | 'pages'>(''); useSyncExternalStore(e.subscribe, e.snapshot)
+  useEffect(() => {
+    const c = document.createElement('canvas'); stage.current!.appendChild(c); e.onSave = async d => { try { await putDoc(d) } catch (x) { toast('Could not save. Free up some space on this device.', true); throw x } }
+    e.mount(c, stage.current!).then(() => { setReady(true); host.engine = e; addVersion(structuredClone(doc)).catch(() => {}) }, x => { console.error(x); toast('This design could not be opened.') }); (window as any).daub = e
+    const hide = () => { if (document.visibilityState === 'hidden') { e.flush().catch(() => {}) } }; document.addEventListener('visibilitychange', hide)
+    return () => { document.removeEventListener('visibilitychange', hide); if (host.engine === e) host.engine = null; e.dispose(); stage.current?.replaceChildren() }
+  }, [])
+  const exit = async () => { await e.flush().catch(() => {}); onExit() }, close = useCallback(() => setPanel(''), [])
+  const actions: [string, string, () => any][] = [
+    ['Export', '⌘E', () => setModal('export')], ['Resize to other formats', '', () => setModal('resize')], ['Check design', '', () => setModal('check')], ['Fill from a spreadsheet', '', () => setModal('bulk')], ['Earlier versions', '', () => setModal('history')], ['Present', '', () => setModal('present')],
+    ['Duplicate', '⌘D', () => e.duplicate()], ['Copy style', '⌥⌘C', () => e.copyStyle()], ['Paste style', '⌥⌘V', () => e.pasteStyle()], ['Group', '⌘G', () => e.group()], ['Ungroup', '⇧⌘G', () => e.ungroup()], ['Select everything', '⌘A', () => e.select(e.objects.filter(o => !o.locked && o.visible))],
+    ['Bring to front', ']', () => e.order('front')], ['Send to back', '[', () => e.order('back')], ['Space evenly across', '', () => e.align('spreadX')], ['Space evenly down', '', () => e.align('spreadY')], ['Tidy into a grid', '', () => e.align('tidy')], ['Add page', '', () => e.addPage()], ['Duplicate page', '', () => e.copyPage()], ['Fit to screen', '⌘0', () => e.fit()],
+    ...DOCK.map(([n]) => ['Add: ' + n, '', () => setPanel(n)] as [string, string, () => any]),
+  ]
+  useEffect(() => {
+    const k = (x: KeyboardEvent) => {
+      const m = x.metaKey || x.ctrlKey, t = x.target as HTMLElement, key = x.key.toLowerCase(); if (modal === 'present') return
+      if (/INPUT|TEXTAREA|SELECT/.test(t.tagName) && !(t as any).type?.match(/range|color/)) return; if ((e.active as any)?.isEditing || document.querySelector('dialog[open]')) return
+      const go = (f: () => any) => { x.preventDefault(); f() }
+      if (m && key === 'k') go(() => setModal('find')); else if (m && key === 'e') go(() => setModal('export')); else if (m && key === 'z') go(() => x.shiftKey ? e.redo() : e.undo()); else if (m && key === 'y') go(() => e.redo())
+      else if (m && x.altKey && x.code === 'KeyC') go(() => e.copyStyle()); else if (m && x.altKey && x.code === 'KeyV') go(() => e.pasteStyle()); else if (m && key === 'c') go(() => e.copy()); else if (m && key === 'x') go(async () => { await e.copy(); e.remove() }); else if (m && key === 'd') go(() => e.duplicate()); else if (m && key === 'a') go(() => e.select(e.objects.filter(o => !o.locked && o.visible)))
+      else if (m && key === 'g') go(() => x.shiftKey ? e.ungroup() : e.group()); else if (m && key === '0') go(() => e.fit()); else if (m && (key === '=' || key === '+')) go(() => e.zoomBy(1.2)); else if (m && key === '-') go(() => e.zoomBy(1 / 1.2))
+      else if (key === 'delete' || key === 'backspace') go(() => e.remove()); else if (key === 'escape') { setPanel(''); e.select([]) } else if (key === ']') e.order('front'); else if (key === '[') e.order('back')
+      else if (key.startsWith('arrow') && e.active && t.tagName !== 'INPUT') { const s = x.shiftKey ? 10 : 1; go(() => e.nudge(key === 'arrowleft' ? -s : key === 'arrowright' ? s : 0, key === 'arrowup' ? -s : key === 'arrowdown' ? s : 0)) }
+    }
+    const paste = async (x: ClipboardEvent) => { if (/INPUT|TEXTAREA/.test((x.target as HTMLElement).tagName) || (e.active as any)?.isEditing) return; const f = [...(x.clipboardData?.files ?? [])].filter(q => q.type.startsWith('image/')); if (f.length) for (const q of f) await e.addImage(q); else e.paste() }
+    window.addEventListener('keydown', k); window.addEventListener('paste', paste); return () => { window.removeEventListener('keydown', k); window.removeEventListener('paste', paste) }
+  }, [modal])
+  const P = DOCK.find(d => d[0] === panel)?.[2]
+  return <div className="editor">
+    <header><Btn icon={ChevronLeft} label="All designs" onClick={exit} /><input className="title" aria-label="Design name" defaultValue={e.doc.name} onBlur={x => e.rename(x.target.value.trim() || 'Untitled')} onKeyDown={x => x.key === 'Enter' && (x.target as any).blur()} /><Btn icon={Undo2} label="Undo" disabled={!e.canUndo} onClick={() => e.undo()} /><Btn icon={Redo2} label="Redo" disabled={!e.canRedo} onClick={() => e.redo()} /><span className="gap" /><Btn icon={Search} label="Find any action" onClick={() => setModal('find')} /><Btn icon={Play} label="Present" onClick={() => setModal('present')} /><button className="primary" onClick={() => setModal('export')}>Export</button></header>
+    <aside className={'pages' + (sheet === 'pages' ? ' up' : '')}><Pages e={e} ready={ready} /></aside>
+    <div className="stage" ref={stage} onPointerDownCapture={() => { if (panel && panel !== 'Draw' && panel !== 'AI') setPanel(''); setSheet('') }} onDragOver={x => x.preventDefault()} onDrop={async x => { x.preventDefault(); for (const f of x.dataTransfer.files) if (f.type.startsWith('image/')) await e.addImage(f) }} />
+    <button className="zoom" title="Fit to screen" aria-label="Fit to screen" onClick={() => e.fit()}><Maximize size={14} />{Math.round(e.zoom * 100)}%</button>
+    {P && ready && <div className="pop" role="dialog" aria-label={panel}><P e={e} close={close} /></div>}
+    {e.aiEdits > 0 && <div className="review" role="status"><span>AI edited this design</span><button className="mini" onClick={() => e.rejectAi()}>Undo all</button><button className="mini" onClick={() => e.keepAi()}>Keep</button></div>}
+    <nav className="dock" aria-label="Add">{DOCK.map(([n, I]) => <button key={n} aria-pressed={panel === n} onClick={() => { setSheet(''); setPanel(panel === n ? '' : n) }}><I size={20} strokeWidth={1.75} />{n}</button>)}<button className="phone" aria-pressed={sheet === 'pages'} onClick={() => { setPanel(''); setSheet(sheet === 'pages' ? '' : 'pages') }}><Files size={20} strokeWidth={1.75} />Pages</button></nav>
+    <button className="editpill" aria-pressed={sheet === 'edit'} onClick={() => { setPanel(''); if (sheet !== 'edit') e.reveal(); else e.fit(); setSheet(sheet === 'edit' ? '' : 'edit') }}><SlidersHorizontal size={16} />{sheet === 'edit' ? 'Done' : 'Edit'}</button>
+    <aside className={'side' + (sheet === 'edit' ? ' up' : '')}>{ready && <Inspector e={e} />}</aside>
+    {modal === 'find' && <Find actions={actions} onClose={() => setModal('')} />}{modal === 'export' && <Export e={e} onClose={() => setModal('')} />}{modal === 'resize' && <Resize e={e} onClose={() => setModal('')} />}{modal === 'check' && <Check e={e} onClose={() => setModal('')} />}{modal === 'bulk' && <Bulk e={e} onOpen={onOpen} onClose={() => setModal('')} />}{modal === 'history' && <History e={e} onClose={() => setModal('')} />}{modal === 'present' && <Present d={e.doc} at={e.page} onClose={() => setModal('')} />}
+  </div>
+}
+const seen = new Map<string, string>()
+function PageThumb({ p, d }: { p: Page; d: Doc }) {
+  const [u, set] = useState(''); useEffect(() => { let on = true; const k = p.json + d.w + d.h, t = setTimeout(async () => { if (!seen.has(k)) { if (seen.size > 120) seen.clear(); seen.set(k, await thumb(p, d.w, d.h, 260)) } on && set(seen.get(k)!) }, u ? 250 : 0); return () => { on = false; clearTimeout(t) } }, [p.json, d.w, d.h])
+  return <span className="pic" style={{ aspectRatio: `${d.w}/${d.h}` }}>{u && <img src={u} alt="" draggable={false} />}</span>
+}
+function Pages({ e, ready }: { e: Engine; ready: boolean }) {
+  const [drag, setDrag] = useState(-1); if (!ready) return null
+  return <>{e.doc.pages.map((p, i) => <button key={p.id} className="page" draggable aria-label={'Page ' + (i + 1)} aria-current={i === e.page} onClick={() => e.goto(i)} onDragStart={() => setDrag(i)} onDragOver={x => x.preventDefault()} onDrop={() => drag >= 0 && drag !== i && e.movePage(drag, i)} onKeyDown={x => { if (x.key === 'Delete') { x.stopPropagation(); e.dropPage(i) } }}><PageThumb p={p} d={e.doc} /></button>)}<button className="page add" aria-label="Add page" onClick={() => e.addPage()}><Plus size={18} /></button>{e.doc.pages.length > 1 && <button className="text" onClick={() => e.dropPage()}>Delete page</button>}</>
+}
+function Find({ actions, onClose }: { actions: [string, string, () => any][]; onClose: () => void }) {
+  const [q, setQ] = useState(''), hits = actions.filter(a => a[0].toLowerCase().includes(q.toLowerCase())), run = (a?: (typeof actions)[0]) => { if (a) { onClose(); setTimeout(a[2]) } }
+  return <Modal title="Find" onClose={onClose}><input autoFocus type="search" placeholder="What do you want to do?" aria-label="Find an action" value={q} onChange={x => setQ(x.target.value)} onKeyDown={x => x.key === 'Enter' && run(hits[0])} /><div className="list">{hits.map(a => <button key={a[0]} onClick={() => run(a)}>{a[0]}<kbd>{a[1]}</kbd></button>)}</div></Modal>
+}
+const KINDS: [Kind, string, string][] = [['png', 'PNG', 'Sharp image'], ['jpg', 'JPG', 'Small image'], ['webp', 'WebP', 'Web image'], ['pdf', 'PDF', 'Print and share'], ['svg', 'SVG', 'Scales forever'], ['pptx', 'PowerPoint', 'Editable slides'], ['mp4', 'MP4', 'Video'], ['gif', 'GIF', 'Loop'], ['daub', 'Daub', 'Backup file']]
+function Export({ e, onClose }: { e: Engine; onClose: () => void }) {
+  const { toast } = useApp(), [k, setK] = useState<Kind>('png'), [scale, setS] = useState(1), [tr, setT] = useState(false), [bl, setB] = useState(false), [all, setA] = useState(true), [run, setRun] = useState(-1), n = e.doc.pages.length
+  const go = async () => { setRun(0); try { await e.flush(); await exportDoc(e.doc, k, { scale, transparent: tr, bleed: bl, quality: 0.92, pages: all ? e.doc.pages.map((_, i) => i) : [e.page] }, setRun); toast('Exported'); onClose() } catch (x: any) { console.error(x); toast(x?.message ?? 'The export did not finish.'); setRun(-1) } }
+  return <Modal title="Export" onClose={onClose}><div className="kinds">{KINDS.map(([id, l, d]) => <button key={id} aria-pressed={k === id} onClick={() => setK(id)}><b>{l}</b>{d}</button>)}</div>
+    {['png', 'jpg', 'webp'].includes(k) && <label className="row"><span>Size</span><select value={scale} onChange={x => setS(+x.target.value)}>{[0.5, 1, 2, 3, 4].map(s => <option key={s} value={s}>{Math.round(e.doc.w * s)} × {Math.round(e.doc.h * s)}</option>)}</select></label>}
+    {['png', 'webp', 'svg'].includes(k) && <label className="row"><span>Clear background</span><input type="checkbox" checked={tr} onChange={x => setT(x.target.checked)} /></label>}{k === 'pdf' && <label className="row"><span>Bleed and crop marks</span><input type="checkbox" checked={bl} onChange={x => setB(x.target.checked)} /></label>}{n > 1 && k !== 'daub' && <label className="row"><span>All {n} pages</span><input type="checkbox" checked={all} onChange={x => setA(x.target.checked)} /></label>}
+    <button className="primary wide" disabled={run >= 0} onClick={go}>{run >= 0 ? `Exporting ${Math.round(run * 100)}%` : 'Export'}</button></Modal>
+}
+function Resize({ e, onClose }: { e: Engine; onClose: () => void }) {
+  const { toast } = useApp(), [on, set] = useState<string[]>([])
+  const go = async () => { await e.flush(); for (const id of on) { const f = FORMATS.find(x => x.id === id)!, pages = e.doc.pages.map(p => ({ ...p, id: uid(), json: JSON.stringify(refitPage(JSON.parse(p.json), e.doc.w, e.doc.h, f.w, f.h)) })), d: Doc = { ...e.doc, id: uid(), name: `${e.doc.name}, ${f.name}`, w: f.w, h: f.h, dpi: f.dpi, pages, updated: Date.now() }; d.thumb = await thumb(pages[0], f.w, f.h); await putDoc(d) } toast(on.length > 1 ? `${on.length} copies are in your designs` : 'The copy is in your designs'); onClose() }
+  return <Modal title="Resize copies" onClose={onClose}><div className="formats">{FORMATS.filter(f => f.w !== e.doc.w || f.h !== e.doc.h).map(f => <button key={f.id} aria-pressed={on.includes(f.id)} onClick={() => set(on.includes(f.id) ? on.filter(x => x !== f.id) : [...on, f.id])}><i style={{ aspectRatio: `${f.w}/${f.h}`, [f.w > f.h ? 'width' : 'height']: 40 }} />{f.name}</button>)}</div><button className="primary wide" disabled={!on.length} onClick={go}>{on.length > 1 ? `Make ${on.length} copies` : 'Make a copy'}</button></Modal>
+}
+function Check({ e, onClose }: { e: Engine; onClose: () => void }) {
+  const bg = toHex(e.canvas.backgroundColor), list: [string, string, () => void][] = []
+  for (const [i, o] of e.objects.entries()) {
+    if (!o.visible) continue; const b = o.getBoundingRect(), n = isText(o) ? `“${o.text.replace(/\n/g, ' ').slice(0, 22)}”` : o.name ?? 'An item'
+    if (b.left > e.doc.w || b.top > e.doc.h || b.left + b.width < 0 || b.top + b.height < 0) { list.push([`${n} is off the page`, 'Bring back', () => { o.setPositionByOrigin({ x: e.doc.w / 2, y: e.doc.h / 2 } as any, 'center', 'center'); o.setCoords(); e.commit() }]); continue }
+    if (!isText(o)) continue; const px = o.fontSize * o.scaleY, min = Math.min(e.doc.w, e.doc.h) * 0.018
+    if (px < min) list.push([`${n} may be too small to read`, 'Enlarge', () => { o.set({ fontSize: (min * 1.15) / o.scaleY }); o.initDimensions(); o.setCoords(); e.commit() }])
+    // Only judge colour when nothing sits behind the text; over a shape or photo we cannot be sure.
+    const c = o.getCenterPoint(), under = e.objects.slice(0, i).filter(x => x.visible && x.containsPoint(c)).pop(), ground = under ? (under.type === 'rect' || under.type === 'circle' ? toHex(under.fill) : '') : bg, fg = toHex(o.fill)
+    if (ground && fg && contrast(fg, ground) < 3) list.push([`${n} is hard to read on its background`, 'Fix colour', () => { o.set({ fill: contrast('#ffffff', ground) > contrast('#12241D', ground) ? '#ffffff' : '#12241D' }); e.commit() }])
+  }
+  return <Modal title="Check design" onClose={onClose}>{list.length ? <div className="list">{list.map(([t, l, f], i) => <div className="row" key={i}><span>{t}</span><button className="mini" onClick={f}>{l}</button></div>)}</div> : <p className="empty">Everything reads well.</p>}</Modal>
+}
+function Bulk({ e, onOpen, onClose }: { e: Engine; onOpen: (d: Doc) => void; onClose: () => void }) {
+  const { toast } = useApp(), fields = [...new Set([...e.doc.pages[e.page].json.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)].map(m => m[1]))]
+  const go = async () => { const [f] = await pick('.csv,text/csv'); if (!f) return; const rows = parseCsv(await f.text()).slice(0, 300); if (!rows.length) return toast('That file has no rows.'); const miss = fields.filter(k => !(k in rows[0])); if (miss.length) return toast(`No column called ${miss.join(', ')}.`); await e.flush(); const d = e.data; onOpen({ ...e.doc, id: uid(), name: e.doc.name + ' set', updated: Date.now(), pages: rows.map(r => newPage(fillFields(d, r))) }) }
+  return <Modal title="Fill from spreadsheet" onClose={onClose}>{fields.length ? <><p>One page per row, using {fields.join(', ')}.</p><button className="primary wide" onClick={go}>Choose a CSV file</button></> : <p>Type a column name in double braces, like {'{{name}}'}, in any text. Then come back here.</p>}</Modal>
+}
+function History({ e, onClose }: { e: Engine; onClose: () => void }) {
+  const [v, set] = useState<Version[] | null>(null); useEffect(() => { versions(e.doc.id).then(set) }, [])
+  return <Modal title="Earlier versions" onClose={onClose}><div className="list">{v?.map(x => <button key={x.id} onClick={async () => { await addVersion(structuredClone({ ...e.doc })); if (x.data.w === e.doc.w && x.data.h === e.doc.h) await e.setPages(x.data.pages, 0); onClose() }}><span>{new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span><kbd>{x.data.pages.length} {x.data.pages.length === 1 ? 'page' : 'pages'}</kbd></button>)}</div>{v?.length === 0 && <p className="empty">None yet.</p>}</Modal>
+}
+function Present({ d, at, onClose }: { d: Doc; at: number; onClose: () => void }) {
+  const [i, set] = useState(at), box = useRef<HTMLDivElement>(null), go = (n: number) => set(x => Math.max(0, Math.min(d.pages.length - 1, x + n)))
+  useEffect(() => { box.current?.focus(); document.documentElement.requestFullscreen?.().catch(() => {}); return () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) } }, [])
+  useEffect(() => { let raf = 0, dead = false, cv: any; const W = innerWidth, H = innerHeight, s = Math.min(W / d.w, H / d.h) * Math.min(2, devicePixelRatio)
+    motionPlayer(d.pages[i], d.w, d.h, s).then(m => { cv = m.canvas; if (dead) return cv.dispose(); const el = m.canvas.getElement(); m.draw(0); box.current!.replaceChildren(el); el.style.cssText = 'max-width:100vw;max-height:100vh;width:auto;height:auto'; const t0 = performance.now(), f = () => { const t = (performance.now() - t0) / 1000; m.draw(t); if (t < 6 && !dead) raf = requestAnimationFrame(f) }; f() }); return () => { dead = true; cancelAnimationFrame(raf); cv?.dispose() } }, [i])
+  return <div className="present" tabIndex={-1} ref={box} role="dialog" aria-label="Presenting" onKeyDown={x => { if (x.key === 'Escape') onClose(); if (/Right|Down| |Enter/.test(x.key)) go(1); if (/Left|Up/.test(x.key)) go(-1) }} onClick={x => { if (x.clientY < 60) return onClose(); x.clientX < innerWidth * 0.3 ? go(-1) : i === d.pages.length - 1 ? onClose() : go(1) }} />
+}

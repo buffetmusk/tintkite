@@ -1,0 +1,326 @@
+import { ActiveSelection, Canvas, Circle, FabricImage, FabricObject, FabricText, Gradient, Group, IText, Path, PencilBrush, Point, Rect, Shadow, StaticCanvas, Textbox, config, filters, loadSVGFromString, util } from 'fabric'
+import type { Doc, Obj, Page, PageData, ChartSpec } from './types'
+import { uid } from './types'
+import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
+import { ensureFonts } from './fonts'
+import { snap, type Box } from './layout'
+
+config.configure({ textureSize: 4096 })
+FabricObject.ownDefaults.originX = 'left'; FabricObject.ownDefaults.originY = 'top'
+FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look']
+Object.assign(FabricObject.ownDefaults, { cornerColor: '#fff', cornerStrokeColor: '#0B6B4F', borderColor: '#0B6B4F', cornerStyle: 'circle', transparentCorners: false, cornerSize: 11, touchCornerSize: 30, borderScaleFactor: 1.5, padding: 0 })
+
+export type FO = FabricObject & Obj
+export const isText = (o?: any): o is Textbox & Obj => o instanceof FabricText
+export const isImage = (o?: any): o is FabricImage & Obj => o instanceof FabricImage
+const applyLock = (o: FO) => o.set({ lockMovementX: !!o.locked, lockMovementY: !!o.locked, hasControls: !o.locked, editable: !o.locked } as any)
+
+/** Build a page off-screen. Export, thumbnails and motion all go through here, so they always match. */
+export async function buildStatic(p: { json: string }, w: number, h: number, scale = 1) {
+  const json = await hydrate(p.json); await ensureFonts(json)
+  const c = new StaticCanvas(document.createElement('canvas'), { width: Math.round(w * scale), height: Math.round(h * scale), enableRetinaScaling: false, renderOnAddRemove: false })
+  await c.loadFromJSON(json); c.setZoom(scale); c.renderAll(); return c
+}
+export async function thumb(p: { json: string }, w: number, h: number, size = 360) {
+  const c = await buildStatic(p, w, h, Math.min(1, size / Math.max(w, h)))
+  const url = c.toDataURL({ format: 'jpeg', quality: 0.85, multiplier: 1 }); c.dispose(); return url
+}
+export const newPage = (d: PageData = { objects: [], background: '#ffffff' }): Page => ({ id: uid(), json: JSON.stringify({ objects: d.objects.map(o => ({ id: uid(), ...o })), background: d.background }), seconds: 4 })
+
+export class Engine {
+  canvas!: Canvas; doc: Doc; page = 0; zoom = 1; version = 0; saved = true
+  private subs = new Set<() => void>(); private past: string[] = []; private future: string[] = []; private now = ''
+  private guides: { x: number | null; y: number | null } = { x: null, y: null }; private timer = 0; private stage!: HTMLElement; private clip: any = null; private style: Obj | null = null
+  private busy: Promise<any> = Promise.resolve(); private ro?: ResizeObserver; private userZoomed = false; private cleanup: (() => void)[] = []
+  onSave: (d: Doc) => Promise<void> = async () => {}
+  constructor(doc: Doc) { this.doc = doc }
+  subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f) } }
+  snapshot = () => this.version
+  emit() { this.version++; this.subs.forEach(f => f()) }
+
+  async mount(el: HTMLCanvasElement, stage: HTMLElement) {
+    this.stage = stage
+    const c = this.canvas = new Canvas(el, { preserveObjectStacking: true, controlsAboveOverlay: true, selectionColor: 'rgba(11,107,79,.08)', selectionBorderColor: '#0B6B4F', stopContextMenu: true, targetFindTolerance: 6 })
+    this.setClip()
+    c.on('object:moving', e => this.onMove(e.target as FO, e.e as any))
+    c.on('mouse:up', () => { this.guides = { x: null, y: null }; c.requestRenderAll() })
+    c.on('after:render', () => this.drawGuides())
+    for (const ev of ['selection:created', 'selection:updated', 'selection:cleared', 'object:scaling', 'object:rotating', 'text:editing:entered'] as const) c.on(ev, () => this.emit())
+    c.on('object:modified', () => this.commit()); c.on('text:editing:exited', () => this.commit()); c.on('text:changed', () => this.emit())
+    c.on('path:created', (e: any) => { e.path.set({ id: uid(), name: 'Drawing' }); this.commit() })
+    this.ro = new ResizeObserver(() => { c.setDimensions({ width: stage.clientWidth, height: stage.clientHeight }); this.userZoomed ? c.requestRenderAll() : this.fit() }); this.ro.observe(stage)
+    this.gestures(); await this.load(0); this.now = this.pack(); this.fit()
+  }
+  dispose() { this.ro?.disconnect(); this.cleanup.forEach(f => f()); clearTimeout(this.timer); const c = this.canvas; return this.flush().finally(() => c.dispose()) }
+  private setClip() { this.canvas.clipPath = new Rect({ left: 0, top: 0, width: this.doc.w, height: this.doc.h, strokeWidth: 0 }) }
+
+  /* ---------- view ---------- */
+  fit() {
+    const pad = this.stage.clientWidth < 760 ? 20 : 56, W = this.stage.clientWidth, H = this.stage.clientHeight
+    if (!W || !H) return
+    // On wide screens the dock floats over the stage, so the page is fitted into the space above it.
+    const dock = W < 760 ? 0 : 70, z = Math.min((W - pad * 2) / this.doc.w, (H - pad * 2 - dock) / this.doc.h)
+    this.userZoomed = false; this.setView(z, (W - this.doc.w * z) / 2, (H - dock - this.doc.h * z) / 2)
+  }
+  private setView(z: number, x = (this.stage.clientWidth - this.doc.w * z) / 2, y = (this.stage.clientHeight - this.doc.h * z) / 2) { this.zoom = z; this.canvas.setViewportTransform([z, 0, 0, z, x, y]); this.emit() }
+  zoomBy(k: number, at?: { x: number; y: number }) {
+    const p = at ?? { x: this.stage.clientWidth / 2, y: this.stage.clientHeight / 2 }, z = Math.min(8, Math.max(0.03, this.zoom * k)), v = this.canvas.viewportTransform
+    this.userZoomed = true; this.setView(z, p.x - (p.x - v[4]) * (z / this.zoom), p.y - (p.y - v[5]) * (z / this.zoom))
+  }
+  /** Keep the selected item visible above the phone sheet. */
+  reveal() { const o = this.active; if (!o) return; const c = o.getCenterPoint(), v = this.canvas.viewportTransform; this.pan(this.stage.clientWidth / 2 - (c.x * v[0] + v[4]), this.stage.clientHeight * 0.25 - (c.y * v[3] + v[5])) }
+  pan(dx: number, dy: number) { const v = this.canvas.viewportTransform; this.userZoomed = true; this.setView(this.zoom, v[4] + dx, v[5] + dy) }
+  private gestures() {
+    const el = this.stage, on = (t: string, f: any, o: any) => { el.addEventListener(t, f, o); this.cleanup.push(() => el.removeEventListener(t, f, o)) }
+    const local = (x: number, y: number) => { const r = el.getBoundingClientRect(); return { x: x - r.left, y: y - r.top } }
+    on('wheel', (e: WheelEvent) => { e.preventDefault(); if (e.ctrlKey || e.metaKey) this.zoomBy(Math.exp(-e.deltaY * 0.008), local(e.clientX, e.clientY)); else this.pan(-e.deltaX, -e.deltaY) }, { passive: false })
+    let last: { d: number; x: number; y: number } | null = null
+    const two = (e: TouchEvent) => { const [a, b] = [e.touches[0], e.touches[1]], p = local((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), ...p } }
+    on('touchstart', (e: TouchEvent) => { if (e.touches.length === 2) { e.stopPropagation(); e.preventDefault(); last = two(e) } }, { capture: true, passive: false })
+    on('touchmove', (e: TouchEvent) => { if (last && e.touches.length === 2) { e.stopPropagation(); e.preventDefault(); const n = two(e); this.zoomBy(n.d / last.d, n); this.pan(n.x - last.x, n.y - last.y); last = n } }, { capture: true, passive: false })
+    on('touchend', (e: TouchEvent) => { if (e.touches.length < 2) last = null }, { capture: true })
+  }
+  private onMove(o: FO, e: MouseEvent) {
+    if (e?.altKey) { this.guides = { x: null, y: null }; return }
+    o.setCoords()
+    const b = (x: FabricObject): Box => { const r = x.getBoundingRect(); return { l: r.left, t: r.top, w: r.width, h: r.height } }, mine = new Set(this.selection)
+    const r = snap(b(o), [{ l: 0, t: 0, w: this.doc.w, h: this.doc.h }, ...this.canvas.getObjects().filter(x => !mine.has(x as FO) && x.visible).map(b)], 6 / this.zoom)
+    o.set({ left: o.left + r.dx, top: o.top + r.dy }); o.setCoords(); this.guides = { x: r.x, y: r.y }
+  }
+  private drawGuides() {
+    const { x, y } = this.guides; if (x === null && y === null) return
+    const g = this.canvas.getContext(), v = this.canvas.viewportTransform, k = this.canvas.getRetinaScaling()
+    g.save(); g.setTransform(k, 0, 0, k, 0, 0); g.strokeStyle = '#E5573F'; g.lineWidth = 1; g.beginPath()
+    if (x !== null) { const X = x * v[0] + v[4]; g.moveTo(X, 0); g.lineTo(X, this.canvas.height) }
+    if (y !== null) { const Y = y * v[3] + v[5]; g.moveTo(0, Y); g.lineTo(this.canvas.width, Y) }
+    g.stroke(); g.restore()
+  }
+
+  /* ---------- pages and history ---------- */
+  private toJson() { const { objects, background } = this.canvas.toObject() as any; return dehydrate(JSON.stringify({ objects, background: background ?? '#ffffff' })) }
+  private pack() { return JSON.stringify({ page: this.page, w: this.doc.w, h: this.doc.h, pages: this.doc.pages }) }
+  private async load(i: number) {
+    this.page = Math.max(0, Math.min(i, this.doc.pages.length - 1))
+    const json = await hydrate(this.doc.pages[this.page].json); await ensureFonts(json)
+    this.canvas.discardActiveObject(); await this.canvas.loadFromJSON(json); this.setClip()
+    this.canvas.getObjects().forEach(o => applyLock(o as FO)); this.canvas.requestRenderAll(); this.emit()
+  }
+  private queue<T>(f: () => Promise<T>): Promise<T> { const p = this.busy.then(f, f); this.busy = p.catch(() => {}); return p }
+  private hold = false; private before: string | null = null; aiEdits = 0
+  /** Many changes, one undo step. */
+  async batch<T>(f: () => Promise<T> | T) { this.hold = true; try { return await f() } finally { this.hold = false; this.commit() } }
+  /** Remember the page as the person left it, until they keep or reject what the AI did. */
+  beginAi() { if (!this.before) { this.commit(); this.before = this.now } }
+  endAi() { this.aiEdits = this.before && this.before !== this.now ? this.aiEdits + 1 : this.aiEdits; if (!this.aiEdits) this.before = null; this.emit() }
+  keepAi() { this.before = null; this.aiEdits = 0; this.emit() }
+  async rejectAi() { const b = this.before; this.keepAi(); if (b) { const d = JSON.parse(b); await this.setPages(d.pages, d.page) } }
+  picture() { return thumb(this.doc.pages[this.page], this.doc.w, this.doc.h, 1100) }
+  commit() {
+    if (!this.canvas || this.hold) return
+    this.doc.pages = this.doc.pages.map((p, i) => i === this.page ? { ...p, json: this.toJson() } : p); this.record(); this.canvas.requestRenderAll()
+  }
+  private record() {
+    const next = this.pack(); if (next !== this.now) { this.past.push(this.now); if (this.past.length > 80) this.past.shift(); this.future = []; this.now = next; this.touch() } this.emit()
+  }
+  private touch() { this.saved = false; this.doc.updated = Date.now(); clearTimeout(this.timer); this.timer = window.setTimeout(() => this.flush(), 500) }
+  async flush() {
+    clearTimeout(this.timer); if (this.saved) return
+    this.saved = true; try { this.doc.thumb = await thumb(this.doc.pages[0], this.doc.w, this.doc.h); await this.onSave({ ...this.doc }) } catch (e) { this.saved = false; throw e } finally { this.emit() }
+  }
+  get canUndo() { return this.past.length > 0 } get canRedo() { return this.future.length > 0 }
+  private travel(from: string[], to: string[]) { return this.queue(async () => {
+    const s = from.pop(); if (!s) return
+    to.push(this.now); this.now = s; const d = JSON.parse(s); this.doc.pages = d.pages; this.doc.w = d.w; this.doc.h = d.h; await this.load(d.page); this.touch(); if (!this.userZoomed) this.fit()
+  }) }
+  undo() { return this.travel(this.past, this.future) } redo() { return this.travel(this.future, this.past) }
+  goto(i: number) { return this.queue(async () => { this.endText(); if (i !== this.page) { await this.load(i); this.now = this.pack() } }) }
+  private endText() { const a = this.canvas.getActiveObject(); if (a instanceof IText && a.isEditing) a.exitEditing() }
+  setPages(pages: Page[], at = this.page) { return this.queue(async () => { this.endText(); this.doc.pages = pages; await this.load(at); this.record() }) }
+  addPage(p = newPage()) { const a = [...this.doc.pages]; a.splice(this.page + 1, 0, p); return this.setPages(a, this.page + 1) }
+  copyPage() { return this.addPage({ ...this.doc.pages[this.page], id: uid() }) }
+  dropPage(i = this.page) { return this.doc.pages.length > 1 ? this.setPages(this.doc.pages.filter((_, n) => n !== i), Math.max(0, i - 1)) : this.setPages([newPage()], 0) }
+  movePage(i: number, to: number) { if (to < 0 || to >= this.doc.pages.length) return; const a = [...this.doc.pages]; a.splice(to, 0, ...a.splice(i, 1)); return this.setPages(a, to) }
+  setSeconds(s: number) { this.doc.pages = this.doc.pages.map((p, i) => i === this.page ? { ...p, seconds: s } : p); this.record() }
+  replacePage(d: PageData) { const a = [...this.doc.pages]; a[this.page] = { ...a[this.page], json: JSON.stringify(d) }; return this.setPages(a) }
+  get data(): PageData { return JSON.parse(this.doc.pages[this.page].json) }
+  rename(n: string) { this.doc.name = n; this.touch(); this.emit() }
+
+  /* ---------- objects ---------- */
+  get selection(): FO[] { return (this.canvas?.getActiveObjects() ?? []) as FO[] }
+  get active(): FO | undefined { return this.canvas?.getActiveObject() as FO | undefined }
+  get objects(): FO[] { return (this.canvas?.getObjects() ?? []) as FO[] }
+  select(list: FO[]) { this.canvas.discardActiveObject(); if (list.length === 1) this.canvas.setActiveObject(list[0]); else if (list.length) this.canvas.setActiveObject(new ActiveSelection(list, { canvas: this.canvas })); this.canvas.requestRenderAll(); this.emit() }
+  private put(o: FO, center = true) {
+    o.set({ id: uid() }); if (center) { const n = this.objects.filter(x => Math.abs(x.getCenterPoint().x - this.doc.w / 2) < 2 && Math.abs(x.getCenterPoint().y - this.doc.h / 2) < 2).length * this.unit * 0.3; o.setPositionByOrigin(new Point(this.doc.w / 2 + n, this.doc.h / 2 + n), 'center', 'center') }
+    o.setCoords(); this.canvas.isDrawingMode = false; this.canvas.add(o); this.canvas.setActiveObject(o); this.commit(); return o
+  }
+  get unit() { return Math.min(this.doc.w, this.doc.h) / 10 }
+  async addText(t: string, size: number, o: Obj = {}) {
+    await ensureFonts(JSON.stringify({ fontFamily: o.fontFamily ?? 'Inter Variable' }))
+    return this.put(new Textbox(t, { width: this.doc.w * 0.7, fontSize: Math.round(this.unit * size), fontFamily: 'Inter Variable', fill: '#12241D', textAlign: 'center', lineHeight: 1.1, ...o }) as any)
+  }
+  addShape(kind: string, fill: string) {
+    const s = this.unit * 3, P = (d: string) => new Path(d, { fill, strokeWidth: 0 }), poly = (n: number, inner = 1) => { const m = inner < 1 ? n * 2 : n; return 'M ' + Array.from({ length: m }, (_, i) => { const a = (i / m) * Math.PI * 2 - Math.PI / 2, r = 50 * (i % 2 && inner < 1 ? inner : 1); return `${50 + r * Math.cos(a)} ${50 + r * Math.sin(a)}` }).join(' L ') + ' Z' }
+    const line = (extra: string) => new Path('M 0 50 L 200 50' + extra, { fill: '', stroke: fill, strokeWidth: 5, strokeLineCap: 'round', strokeLineJoin: 'round' })
+    const make: Record<string, () => any> = {
+      square: () => new Rect({ width: 100, height: 100, fill, strokeWidth: 0 }), rounded: () => new Rect({ width: 100, height: 100, rx: 18, ry: 18, fill, strokeWidth: 0 }), circle: () => new Circle({ radius: 50, fill, strokeWidth: 0 }),
+      triangle: () => P(poly(3)), hexagon: () => P(poly(6)), star: () => P(poly(5, 0.42)), burst: () => P(poly(16, 0.8)), arch: () => P('M 0 120 L 0 45 A 45 45 0 0 1 90 45 L 90 120 Z'), half: () => P('M 0 50 A 50 50 0 0 1 100 50 Z'),
+      drop: () => P('M 50 0 C 80 35 95 55 95 75 A 45 45 0 0 1 5 75 C 5 55 20 35 50 0 Z'), blob: () => P('M 52 3 C 78 0 99 22 97 49 C 95 78 80 98 52 97 C 24 96 2 82 4 52 C 6 26 24 6 52 3 Z'), heart: () => P('M 50 92 C 10 62 0 42 6 24 C 13 4 40 4 50 26 C 60 4 87 4 94 24 C 100 42 90 62 50 92 Z'),
+      line: () => line(''), arrow: () => line(' M 175 28 L 200 50 L 175 72'), speech: () => P('M 10 0 L 110 0 Q 120 0 120 10 L 120 65 Q 120 75 110 75 L 50 75 L 28 98 L 30 75 L 10 75 Q 0 75 0 65 L 0 10 Q 0 0 10 0 Z'),
+    }
+    const o = make[kind](); o.scale(s / 100); o.set({ name: kind[0].toUpperCase() + kind.slice(1) }); return this.put(o)
+  }
+  async addSvg(svg: string, name = 'Graphic', size = 3) {
+    const r = await loadSVGFromString(svg), objs = r.objects.filter(Boolean) as FabricObject[]; if (!objs.length) throw new Error('This SVG has nothing to draw')
+    const g = objs.length === 1 ? objs[0] : util.groupSVGElements(objs, r.options); g.scale((this.unit * size) / Math.max(g.width, g.height)); g.set({ name } as any); return this.put(g as any)
+  }
+  async addImage(b: Blob, meta: Obj = {}) {
+    if (b.type === 'image/svg+xml') return this.addSvg(await b.text(), 'Graphic', 5)
+    return this.addAsset(await putAsset(await shrink(b)), meta)
+  }
+  async addAsset(id: string, meta: Obj = {}) {
+    const im = await FabricImage.fromURL(await assetUrl(id)); im.set({ name: 'Photo', ...meta } as any)
+    im.scale(Math.min((this.doc.w * 0.7) / im.width, (this.doc.h * 0.7) / im.height)); return this.put(im as any)
+  }
+  /** Swap the picture and keep the frame: same place, size, crop shape and effects. */
+  async replaceImage(o: FabricImage & Obj, b: Blob, keepCrop = false) {
+    const id = await putAsset(await shrink(b)), w = o.width, h = o.height, cx = o.cropX, cy = o.cropY, old = o.getOriginalSize()
+    await o.setSrc(await assetUrl(id)); const n = o.getOriginalSize()
+    if (keepCrop) { const kx = n.width / old.width, ky = n.height / old.height; o.set({ width: w * kx, height: h * ky, cropX: cx * kx, cropY: cy * ky, scaleX: o.scaleX / kx, scaleY: o.scaleY / ky }) }
+    else { const k = Math.min(n.width / w, n.height / h); o.set({ width: w * k, height: h * k, cropX: (n.width - w * k) / 2, cropY: (n.height - h * k) / 2, scaleX: o.scaleX / k, scaleY: o.scaleY / k }) ; if (o.clipPath) this.mask(o, o.look?.mask ?? 'none', false) }
+    o.applyFilters(); o.setCoords(); this.commit()
+  }
+  crop(o: FabricImage & Obj, ratio: number | null, zoom = 1, px = 0.5, py = 0.5, done = true) {
+    const n = o.getOriginalSize(), r = ratio ?? n.width / n.height, seen = o.getScaledWidth(), c = o.getCenterPoint()
+    let w = Math.min(n.width, n.height * r) / zoom; const h = w / r
+    o.set({ width: w, height: h, cropX: (n.width - w) * px, cropY: (n.height - h) * py, look: { ...o.look, crop: { ratio, zoom, px, py } } }); o.scaleX = seen / w; o.scaleY = o.scaleX
+    o.setPositionByOrigin(c, 'center', 'center'); if (o.look?.mask) this.mask(o, o.look.mask, false); o.setCoords(); done ? this.commit() : this.canvas.requestRenderAll(); this.emit()
+  }
+  mask(o: FO, kind: string, done = true) {
+    const w = o.width, h = o.height, m = Math.min(w, h), at = { left: -w / 2, top: -h / 2 }; let c: any
+    if (kind === 'rounded') c = new Rect({ ...at, width: w, height: h, rx: m * 0.12, ry: m * 0.12, strokeWidth: 0 })
+    if (kind === 'circle') c = new Circle({ left: -m / 2, top: -m / 2, radius: m / 2, strokeWidth: 0 })
+    if (kind === 'arch') c = new Path(`M 0 ${h} L 0 ${m / 2} A ${w / 2} ${m / 2} 0 0 1 ${w} ${m / 2} L ${w} ${h} Z`, { ...at, strokeWidth: 0 })
+    o.set({ clipPath: c, look: { ...o.look, mask: kind }, dirty: true }); if (done) this.commit()
+  }
+  filter(o: FabricImage & Obj, v: Obj, done = true) {
+    const f: any[] = [], F = filters as any
+    if (v.brightness) f.push(new F.Brightness({ brightness: v.brightness })); if (v.contrast) f.push(new F.Contrast({ contrast: v.contrast })); if (v.saturation) f.push(new F.Saturation({ saturation: v.saturation }))
+    if (v.hue) f.push(new F.HueRotation({ rotation: v.hue })); if (v.blur) f.push(new F.Blur({ blur: v.blur })); if (v.noise) f.push(new F.Noise({ noise: v.noise })); if (v.pixelate > 1) f.push(new F.Pixelate({ blocksize: v.pixelate }))
+    if (v.grey) f.push(new F.Grayscale()); if (v.sepia) f.push(new F.Sepia()); if (v.tint) f.push(new F.BlendColor({ color: v.tint, mode: 'screen', alpha: 0.55 }))
+    o.filters = f; o.set('look', { ...o.look, tune: v }); o.applyFilters(); done ? this.commit() : this.canvas.requestRenderAll(); this.emit()
+  }
+  set(props: Obj, done = true) {
+    for (const o of this.selection) {
+      if (props.fontSize && isText(o)) o.set({ ...props, fontSize: props.fontSize / o.scaleY }); else o.set(props as any)
+      if ('locked' in props) applyLock(o); if (isText(o)) { o.initDimensions(); if (o.curve) this.curve(o, o.curve, false) } o.setCoords()
+    }
+    done ? this.commit() : (this.canvas.requestRenderAll(), this.emit())
+  }
+  async setFont(f: string) { await ensureFonts(JSON.stringify({ fontFamily: f })); this.set({ fontFamily: f }) }
+  effect(kind: string) {
+    for (const o of this.selection) if (isText(o)) {
+      const c = String(o.look?.base ?? o.fill), s = o.fontSize
+      const r: Obj = { fill: c, stroke: null, strokeWidth: 0, shadow: null, paintFirst: 'fill', textBackgroundColor: '', look: { ...o.look, fx: kind, base: c } }
+      if (kind === 'lift') r.shadow = new Shadow({ color: 'rgba(0,0,0,.35)', blur: s * 0.18, offsetX: 0, offsetY: s * 0.06 })
+      if (kind === 'offset') r.shadow = new Shadow({ color: '#F2B544', blur: 0, offsetX: s * 0.05, offsetY: s * 0.05 })
+      if (kind === 'outline') Object.assign(r, { fill: 'transparent', stroke: c, strokeWidth: s * 0.025 })
+      if (kind === 'sticker') Object.assign(r, { stroke: '#ffffff', strokeWidth: s * 0.16, paintFirst: 'stroke', strokeLineJoin: 'round', shadow: new Shadow({ color: 'rgba(0,0,0,.25)', blur: s * 0.08, offsetX: 0, offsetY: s * 0.03 }) })
+      if (kind === 'glow') Object.assign(r, { fill: '#ffffff', shadow: new Shadow({ color: c, blur: s * 0.4, offsetX: 0, offsetY: 0 }) })
+      if (kind === 'marker') r.textBackgroundColor = '#F2D65C'
+      o.set(r); o.initDimensions()
+    }
+    this.commit()
+  }
+  /** Bend text along an arc. Bent text is a single line, so it swaps between Textbox and IText. */
+  curve(o: FO, amount: number, done = true) {
+    const c = o.getCenterPoint(), { type, version, path, ...props } = o.toObject() as any
+    const keep = { ...props, curve: amount, shadow: o.shadow, clipPath: undefined, left: 0, top: 0 }; let n: FO
+    if (!amount) n = new Textbox(o.text, { ...keep, width: Math.min(this.doc.w * 0.8, o.width * 1.02) }) as any
+    else {
+      const flat = o.text.replace(/\n/g, ' '), len = new FabricText(flat, { ...keep, curve: 0 }).width * 1.03, ang = (Math.abs(amount) / 100) * Math.PI * 1.9, r = len / ang, up = amount > 0
+      const pt = (a: number) => `${r * Math.sin(a)} ${up ? -r * Math.cos(a) : r * Math.cos(a)}`
+      n = new IText(flat, { ...keep, width: undefined, textAlign: 'left', editable: false, path: new Path(`M ${pt(-ang / 2)} A ${r} ${r} 0 ${ang > Math.PI ? 1 : 0} ${up ? 1 : 0} ${pt(ang / 2)}`, { fill: '', stroke: '', strokeWidth: 0 }) } as any) as any
+    }
+    n.setPositionByOrigin(c, 'center', 'center'); n.setCoords(); const i = this.objects.indexOf(o); if (i < 0) return
+    this.canvas.remove(o); this.canvas.insertAt(i, n); this.canvas.setActiveObject(n); done ? this.commit() : this.canvas.requestRenderAll()
+  }
+  chart(spec: ChartSpec, old?: FO) {
+    const g = chartGroup(spec); g.set({ chart: spec, name: spec.kind === 'table' ? 'Table' : 'Chart' } as any)
+    if (!old) { g.scale((this.unit * 6) / Math.max(g.width, g.height)); return this.put(g as any) }
+    const c = old.getCenterPoint(), i = this.objects.indexOf(old); g.set({ id: old.id, angle: old.angle, opacity: old.opacity, anim: old.anim } as any); g.scale(old.getScaledWidth() / g.width); g.setPositionByOrigin(c, 'center', 'center'); g.setCoords()
+    this.canvas.remove(old); this.canvas.insertAt(i, g); this.canvas.setActiveObject(g); this.commit(); return g
+  }
+  async qr(url: string, color = '#12241D', old?: FO) {
+    const { create } = await import('qrcode'), m = create(url, { errorCorrectionLevel: 'M' }).modules, n = m.size; let d = ''
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m.get(y, x)) d += `M${x} ${y}h1v1h-1z`
+    // A white quiet zone sits behind the code so it scans on any background.
+    const g = new Group([new Rect({ left: -3, top: -3, width: n + 6, height: n + 6, fill: '#ffffff', strokeWidth: 0 }), new Path(d, { fill: color, strokeWidth: 0 })]); g.set({ qr: url, name: 'QR code' } as any)
+    if (!old) { g.scale((this.unit * 2.6) / g.width); return this.put(g as any) }
+    const c = old.getCenterPoint(), i = this.objects.indexOf(old); g.scale(old.getScaledWidth() / g.width); g.setPositionByOrigin(c, 'center', 'center'); this.canvas.remove(old); this.canvas.insertAt(i, g); this.canvas.setActiveObject(g); this.commit(); return g
+  }
+  gradient(a: string, b: string, angle = 90) {
+    const mk = (w: number, h: number, dx = 0, dy = 0) => { const t = (angle * Math.PI) / 180, x = Math.cos(t), y = Math.sin(t), l = (Math.abs(x) * w + Math.abs(y) * h) / 2; return new Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: w / 2 - x * l + dx, y1: h / 2 - y * l + dy, x2: w / 2 + x * l + dx, y2: h / 2 + y * l + dy }, colorStops: [{ offset: 0, color: a }, { offset: 1, color: b }] }) }
+    if (this.selection.length) this.selection.forEach(o => o.set('fill', mk(o.width, o.height))); else this.canvas.backgroundColor = mk(this.doc.w, this.doc.h) as any
+    this.commit()
+  }
+  background(c: string, done = true) { this.canvas.backgroundColor = c; done ? this.commit() : this.canvas.requestRenderAll(); this.emit() }
+  remove() { const s = this.selection.filter(o => !o.locked); this.canvas.discardActiveObject(); this.canvas.remove(...s); this.commit() }
+  async copy() { const s = this.selection; if (!s.length) return; const sorted = this.objects.filter(o => s.includes(o)); this.canvas.discardActiveObject(); this.clip = sorted.map(o => o.toObject()); this.select(sorted) }
+  async paste(shift = this.unit * 0.3) {
+    if (!this.clip) return; const list = await util.enlivenObjects<FO>(JSON.parse(JSON.stringify(this.clip)))
+    list.forEach(o => { o.set({ id: uid(), left: o.left + shift, top: o.top + shift }); applyLock(o); o.setCoords(); this.canvas.add(o) }); this.select(list); this.commit()
+  }
+  async duplicate() { const k = this.clip; await this.copy(); await this.paste(); this.clip = k }
+  copyStyle() { const o = this.active; if (!o) return; const keys = isText(o) ? ['fill', 'fontFamily', 'fontWeight', 'fontStyle', 'charSpacing', 'lineHeight', 'textAlign', 'shadow', 'stroke', 'strokeWidth', 'paintFirst', 'textBackgroundColor', 'look', 'opacity'] : ['fill', 'stroke', 'strokeWidth', 'shadow', 'opacity']; this.style = Object.fromEntries(keys.map(k => [k, (o as any)[k]])); this.emit() }
+  pasteStyle() { if (this.style) this.set(this.style) } get hasStyle() { return !!this.style }
+  group() { const s = this.objects.filter(o => this.selection.includes(o)); if (s.length < 2) return; this.canvas.discardActiveObject(); this.canvas.remove(...s); const g = new Group(s); g.set({ id: uid(), name: 'Group' } as any); this.canvas.add(g); this.canvas.setActiveObject(g); this.commit() }
+  ungroup() { const g = this.active; if (!(g instanceof Group) || g instanceof ActiveSelection) return; this.canvas.remove(g); const l = g.removeAll() as FO[]; l.forEach(o => { o.set({ id: o.id ?? uid() }); o.setCoords() }); this.canvas.add(...l); this.select(l); this.commit() }
+  order(to: 'front' | 'back' | 'up' | 'down') { const c = this.canvas; for (const o of this.selection) ({ front: () => c.bringObjectToFront(o), back: () => c.sendObjectToBack(o), up: () => c.bringObjectForward(o), down: () => c.sendObjectBackwards(o) })[to](); this.commit() }
+  moveLayer(o: FO, i: number) { this.canvas.moveObjectTo(o, i); this.commit() }
+  align(to: string) {
+    const s = this.selection; if (!s.length) return; this.canvas.discardActiveObject()
+    const b = s.map(o => o.getBoundingRect()), multi = s.length > 1, L = multi ? Math.min(...b.map(r => r.left)) : 0, T = multi ? Math.min(...b.map(r => r.top)) : 0, R = multi ? Math.max(...b.map(r => r.left + r.width)) : this.doc.w, B = multi ? Math.max(...b.map(r => r.top + r.height)) : this.doc.h
+    const mv = (i: number, x: number, y: number) => { s[i].set({ left: s[i].left + x - b[i].left, top: s[i].top + y - b[i].top }); s[i].setCoords() }
+    const spread = (ax: 'left' | 'top', dim: 'width' | 'height', lo: number, hi: number) => { const ord = b.map((_, i) => i).sort((p, q) => b[p][ax] - b[q][ax]), gap = (hi - lo - b.reduce((n, r) => n + r[dim], 0)) / (s.length - 1); let at = lo; for (const i of ord) { ax === 'left' ? mv(i, at, b[i].top) : mv(i, b[i].left, at); at += b[i][dim] + gap } }
+    if (to === 'spreadX' && multi) spread('left', 'width', L, R); else if (to === 'spreadY' && multi) spread('top', 'height', T, B)
+    else if (to === 'tidy' && multi) { const n = Math.ceil(Math.sqrt(s.length)), rows = Math.ceil(s.length / n), g = this.unit * 0.3, cw = Math.max(...b.map(r => r.width)), ch = Math.max(...b.map(r => r.height)), x0 = (L + R - n * cw - (n - 1) * g) / 2, y0 = (T + B - rows * ch - (rows - 1) * g) / 2
+      b.map((_, i) => i).sort((p, q) => Math.round((b[p].top - b[q].top) / (ch / 2)) || b[p].left - b[q].left).forEach((i, k) => mv(i, x0 + (k % n) * (cw + g) + (cw - b[i].width) / 2, y0 + Math.floor(k / n) * (ch + g) + (ch - b[i].height) / 2)) }
+    else b.forEach((r, i) => mv(i, to === 'left' ? L : to === 'center' ? (L + R - r.width) / 2 : to === 'right' ? R - r.width : r.left, to === 'top' ? T : to === 'middle' ? (T + B - r.height) / 2 : to === 'bottom' ? B - r.height : r.top))
+    this.select(s); this.commit()
+  }
+  nudge(x: number, y: number) { const o = this.active; if (!o || o.locked) return; o.set({ left: o.left + x, top: o.top + y }); o.setCoords(); this.commit() }
+  draw(on: boolean, color = '#12241D', width = 8, marker = false) {
+    this.canvas.isDrawingMode = on; if (on) { const b = new PencilBrush(this.canvas); b.color = marker ? color + '66' : color; b.width = width; b.decimate = 3; this.canvas.freeDrawingBrush = b; this.canvas.discardActiveObject() } this.canvas.requestRenderAll(); this.emit()
+  }
+  get drawing() { return !!this.canvas?.isDrawingMode }
+}
+
+export function chartGroup({ kind, rows, colors }: ChartSpec) {
+  const W = 800, H = 520, out: FabricObject[] = [], ink = '#12241D', max = Math.max(1, ...rows.map(r => r[1])), font = 'Inter Variable', n = rows.length || 1
+  const label = (t: string, x: number, y: number, o: Obj = {}) => { const l = new FabricText(t, { fontFamily: font, fontSize: 24, fill: ink, ...o }); l.setPositionByOrigin(new Point(x, y), (o.ax ?? 'center') as any, 'center'); out.push(l) }
+  const col = (i: number) => colors[i % colors.length]
+  if (kind === 'table') rows.forEach((r, i) => { const h = 64; out.push(new Rect({ left: 0, top: i * h, width: W, height: h, fill: i ? (i % 2 ? '#ffffff' : '#EEF2F0') : colors[0], strokeWidth: 0 })); const fill = i ? ink : '#ffffff', fontWeight = i ? 400 : 700; label(r[0], 24, i * h + h / 2, { ax: 'left', fill, fontWeight }); label(String(r[1]), W - 24, i * h + h / 2, { ax: 'right', fill, fontWeight }) })
+  else if (kind === 'bar') { const bw = W / n; rows.forEach((r, i) => { const h = Math.max(2, (Math.max(0, r[1]) / max) * H); out.push(new Rect({ left: i * bw + bw * 0.14, top: H - h, width: bw * 0.72, height: h, rx: 8, ry: 8, fill: colors[0], strokeWidth: 0 })); label(String(r[1]), i * bw + bw / 2, H - h - 24, { fontWeight: 700 }); label(r[0], i * bw + bw / 2, H + 30) }) }
+  else if (kind === 'line') { const p = rows.map((r, i) => [n > 1 ? (i * W) / (n - 1) : W / 2, H - (r[1] / max) * H]); out.push(new Path('M ' + p.map(q => q.join(' ')).join(' L '), { fill: '', stroke: colors[0], strokeWidth: 7, strokeLineJoin: 'round', strokeLineCap: 'round' })); p.forEach(([x, y], i) => { out.push(new Circle({ left: x - 10, top: y - 10, radius: 10, fill: colors[0], strokeWidth: 0 })); label(String(rows[i][1]), x, y - 34, { fontWeight: 700 }); label(rows[i][0], x, H + 40) }) }
+  else { const R = 260, sum = rows.reduce((a, r) => a + Math.max(0, r[1]), 0) || 1; let a = -Math.PI / 2; const q = kind === 'donut' ? R * 0.58 : 0
+    rows.forEach((r, i) => { const s = Math.min((Math.max(0, r[1]) / sum) * Math.PI * 2, Math.PI * 1.9999), e = a + s, big = s > Math.PI ? 1 : 0, pt = (k: number, t: number) => `${R + k * Math.cos(t)} ${R + k * Math.sin(t)}`
+      if (s > 0) out.push(new Path(q ? `M ${pt(R, a)} A ${R} ${R} 0 ${big} 1 ${pt(R, e)} L ${pt(q, e)} A ${q} ${q} 0 ${big} 0 ${pt(q, a)} Z` : `M ${R} ${R} L ${pt(R, a)} A ${R} ${R} 0 ${big} 1 ${pt(R, e)} Z`, { fill: col(i), stroke: '#ffffff', strokeWidth: 3 })); a = e
+      const y = R - (n - 1) * 24 + i * 48; out.push(new Rect({ left: R * 2 + 50, top: y - 11, width: 22, height: 22, rx: 5, ry: 5, fill: col(i), strokeWidth: 0 })); label(`${r[0]}  ${Math.round((Math.max(0, r[1]) / sum) * 100)}%`, R * 2 + 86, y, { ax: 'left' }) }) }
+  return new Group(out)
+}
+
+/* ---------- motion ---------- */
+export const ANIMS = ['none', 'fade', 'rise', 'slide', 'pop', 'spin']
+export async function motionPlayer(p: Page, w: number, h: number, scale: number) {
+  const c = await buildStatic(p, w, h, scale); let k = 0
+  const items = c.getObjects().filter((o: any) => o.anim && o.anim !== 'none').map((o: any) => ({ o, delay: 0.1 + k++ * 0.12, c: o.getCenterPoint(), sx: o.scaleX, sy: o.scaleY, op: o.opacity, an: o.angle }))
+  return { canvas: c, draw(t: number) {
+    for (const { o, delay, c: q, sx, sy, op, an } of items) {
+      const x = Math.min(1, Math.max(0, (t - delay) / 0.7)), e = 1 - (1 - x) ** 3, z = o.anim === 'pop' ? Math.max(0.001, x < 1 ? 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2 : 1) : 1
+      o.set({ opacity: op * Math.min(1, x * 2), scaleX: sx * z, scaleY: sy * z, angle: an + (o.anim === 'spin' ? (e - 1) * 90 : 0) })
+      o.setPositionByOrigin(new Point(q.x - (o.anim === 'slide' ? (1 - e) * w * 0.15 : 0), q.y + (o.anim === 'rise' ? (1 - e) * h * 0.08 : 0)), 'center', 'center')
+    }
+    c.renderAll()
+  } }
+}

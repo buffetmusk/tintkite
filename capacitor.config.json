@@ -1,0 +1,1 @@
+{ "appId": "app.daub.studio", "appName": "Daub", "webDir": "dist", "ios": { "contentInset": "never", "backgroundColor": "#ffffff" } }

@@ -31,6 +31,11 @@ export function refit(o: Obj, W: number, H: number, W2: number, H2: number): Obj
   const ny = spareY > H * s * 0.25 ? c.y * s + spareY / 2 : pin(c.y, c.h, H, H2)
   return placeAt({ ...o, scaleX: (o.scaleX ?? 1) * s, scaleY: (o.scaleY ?? 1) * s }, nx, ny)
 }
+/** Where a point near an edge, a corner or the middle of one page belongs on a page of another size, and how much to scale by. */
+export function samePlace(x: number, y: number, W: number, H: number, W2: number, H2: number) {
+  const k = Math.min(W2 / W, H2 / H), pin = (p: number, D: number, D2: number) => p < D * 0.36 ? p * k : p > D * 0.64 ? D2 - (D - p) * k : (p / D) * D2
+  return { x: pin(x, W, W2), y: pin(y, H, H2), k }
+}
 export function refitPage(p: PageData, W: number, H: number, W2: number, H2: number): PageData {
   let bg = p.background
   if (bg?.coords) { const c = bg.coords; bg = { ...bg, coords: { ...c, x1: c.x1 * W2 / W, x2: c.x2 * W2 / W, y1: c.y1 * H2 / H, y2: c.y2 * H2 / H } } }

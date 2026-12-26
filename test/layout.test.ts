@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centerOf, colorsOf, contrast, fillFields, paletteMap, nudgeStep, parseCsv, placeAt, refit, restack, snap, swapColors } from '../src/lib/layout'
+import { centerOf, colorsOf, contrast, fillFields, paletteMap, nudgeStep, parseCsv, placeAt, refit, restack, samePlace, snap, swapColors } from '../src/lib/layout'
 import { TEMPLATES } from '../src/lib/templates'
 import { FORMATS } from '../src/lib/types'
 const r = (o: any) => ({ type: 'Rect', left: 0, top: 0, width: 100, height: 100, scaleX: 1, scaleY: 1, angle: 0, ...o })
@@ -8,6 +8,9 @@ describe('layout', () => {
   it('covers with a photo without stretching it', () => { const o = refit(r({ type: 'Image', width: 1080, height: 1080 }), 1080, 1080, 1920, 1080); expect(o.scaleX).toBeCloseTo(o.scaleY); expect(centerOf(o).w).toBeGreaterThanOrEqual(1919) })
   it('places rotated items by centre', () => { const c = centerOf(placeAt(r({ angle: 37 }), 300, 200)); expect(c.x).toBeCloseTo(300); expect(c.y).toBeCloseTo(200) })
   it('keeps item centres on the page for every template and format', () => { for (const t of TEMPLATES) for (const f of FORMATS) for (const p of t.pages) for (const o of p.objects) { const a = centerOf(o); if (a.x < 0 || a.x > t.w || a.y < 0 || a.y > t.h) continue; const c = centerOf(refit(o, t.w, t.h, f.w, f.h)); expect(c.x >= -1 && c.x <= f.w + 1 && c.y >= -1 && c.y <= f.h + 1, `${t.id} to ${f.id}`).toBe(true) } })
+  it('keeps a pasted item in its corner, edge or middle on another size', () => {
+    expect(samePlace(980, 980, 1080, 1080, 1080, 1920)).toEqual({ x: 980, y: 1820, k: 1 }); expect(samePlace(100, 100, 1080, 1080, 2160, 2160)).toEqual({ x: 200, y: 200, k: 2 }); expect(samePlace(540, 540, 1080, 1080, 1080, 1920)).toEqual({ x: 540, y: 960, k: 1 })
+  })
   it('snaps only within tolerance', () => { const page = [{ l: 0, t: 0, w: 1000, h: 1000 }]; expect(snap({ l: 447, t: 300, w: 100, h: 100 }, page, 6)).toMatchObject({ dx: 3, x: 500, y: null }); expect(snap({ l: 430, t: 300, w: 100, h: 100 }, page, 6).x).toBeNull() })
 })
 describe('arrange', () => {

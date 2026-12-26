@@ -5,7 +5,7 @@ import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
 import { frames, importMusic, importVideo, isAudio, isVideo, listen, Live, loudness, posterAt } from './video'
-import { nudgeStep, refitPage, restack, snap, type Box } from './layout'
+import { nudgeStep, refitPage, restack, samePlace, snap, type Box } from './layout'
 import type { Area } from './crop'
 import { blankPicture, OUTLINES } from './frames'
 
@@ -41,10 +41,13 @@ export async function thumb(p: { json: string }, w: number, h: number, size = 36
 }
 export const newPage = (d: PageData = { objects: [], background: '#ffffff' }): Page => ({ id: uid(), json: JSON.stringify({ objects: d.objects.map(o => ({ id: uid(), ...o })), background: d.background }), seconds: 4 })
 
+/** What was copied. It outlives the open design, so it can be pasted into another one. `ids` are the originals and every copy made of them. */
+let copied: { items: any[]; w: number; h: number; page: string; ids: Set<string> } | null = null
+
 export class Engine {
   canvas!: Canvas; doc: Doc; page = 0; zoom = 1; version = 0; saved = true
   private subs = new Set<() => void>(); private past: string[] = []; private future: string[] = []; private now = ''
-  private guides: { x: number | null; y: number | null } = { x: null, y: null }; private timer = 0; private stage!: HTMLElement; private clip: any = null; private style: Obj | null = null
+  private guides: { x: number | null; y: number | null } = { x: null, y: null }; private timer = 0; private stage!: HTMLElement; private style: Obj | null = null
   private busy: Promise<any> = Promise.resolve(); private ro?: ResizeObserver; private userZoomed = false; private cleanup: (() => void)[] = []
   onSave: (d: Doc) => Promise<void> = async () => {}
   constructor(doc: Doc) { this.doc = doc }
@@ -402,18 +405,35 @@ export class Engine {
   }
   background(c: string, done = true) { this.canvas.backgroundColor = c; done ? this.commit() : this.canvas.requestRenderAll(); this.emit() }
   remove() { const s = this.selection.filter(o => !o.locked); this.canvas.discardActiveObject(); this.canvas.remove(...s); this.commit() }
-  async copy() { const s = this.selection; if (!s.length) return; const sorted = this.objects.filter(o => s.includes(o)); this.canvas.discardActiveObject(); this.clip = sorted.map(o => o.toObject()); this.select(sorted) }
-  async paste(shift = this.unit * 0.3) {
-    if (!this.clip) return; const list = await util.enlivenObjects<FO>(JSON.parse(JSON.stringify(this.clip)))
-    list.forEach(o => { o.set({ id: uid(), left: o.left + shift, top: o.top + shift }); applyLock(o); o.setCoords(); this.canvas.add(o) }); this.select(list); this.commit()
+  private take() { const s = this.selection; if (!s.length) return false; const sorted = this.objects.filter(o => s.includes(o)); this.canvas.discardActiveObject(); copied = { items: sorted.map(o => o.toObject()), w: this.doc.w, h: this.doc.h, page: this.doc.pages[this.page].id, ids: new Set(sorted.map(o => o.id)) }; this.select(sorted); return true }
+  /** The computer's clipboard is told too, or a screenshot copied earlier would be pasted instead. */
+  async copy() { if (this.take()) navigator.clipboard?.writeText(this.selection.map(o => isText(o) ? (o as any).text : o.name || 'Tintkite').join('\n')).catch(() => {}) }
+  /** Same place as the original. It only steps aside when the original, or an earlier copy, is already there. */
+  async paste() {
+    const k = copied; if (!k) return; const list = await util.enlivenObjects<FO>(JSON.parse(JSON.stringify(k.items)))
+    this.canvas.discardActiveObject(); this.settle(list, k.w, k.h)
+    const there = this.objects.filter(o => k.ids.has(o.id)).map(o => o.getCenterPoint()), spots = list.map(o => o.getCenterPoint()), step = this.unit * 0.3; let n = 0
+    while (spots.some(p => there.some(q => Math.abs(q.x - p.x - n * step) < 0.5 && Math.abs(q.y - p.y - n * step) < 0.5))) n++
+    list.forEach(o => { o.set({ id: uid(), left: o.left + n * step, top: o.top + n * step }); k.ids.add(o.id); applyLock(o); o.setCoords(); this.canvas.add(o) }); this.select(list); this.commit()
   }
-  get hasClip() { return !!this.clip }
-  /** Paste with the middle of the copy where the person clicked. */
-  pasteAt(x: number, y: number) { return this.batch(async () => { if (!this.clip) return; await this.paste(0); const o = this.active, r = this.stage.getBoundingClientRect(), v = this.canvas.viewportTransform; if (!o) return; o.setPositionByOrigin(new Point((x - r.left - v[4]) / v[0], (y - r.top - v[5]) / v[3]), 'center', 'center'); o.setCoords() }) }
+  /** Things copied from a page of another size keep their place and their share of the page. */
+  private settle(list: FO[], W: number, H: number) {
+    const { w, h } = this.doc; if (w === W && h === H) return
+    const move = (o: FO, x: number, y: number, kx: number, ky = kx) => { o.set({ scaleX: o.scaleX * kx, scaleY: o.scaleY * ky }); o.setPositionByOrigin(new Point(x, y), 'center', 'center'); o.setCoords() }
+    const rest = list.filter(o => {
+      const b = o.getBoundingRect(), c = o.getCenterPoint(), wide = b.width >= W * 0.98, tall = b.height >= H * 0.98
+      if ((wide || tall) && o instanceof Rect && !o.angle) move(o, c.x * w / W, c.y * h / H, w / W, h / H); else if (wide && tall) move(o, c.x * w / W, c.y * h / H, Math.max(w / W, h / H)); else return true
+    }); if (!rest.length) return
+    const b = rest.map(o => o.getBoundingRect()), l = Math.min(...b.map(q => q.left)), t = Math.min(...b.map(q => q.top)), x = (l + Math.max(...b.map(q => q.left + q.width))) / 2, y = (t + Math.max(...b.map(q => q.top + q.height))) / 2, to = samePlace(x, y, W, H, w, h)
+    rest.forEach(o => { const c = o.getCenterPoint(); move(o, to.x + (c.x - x) * to.k, to.y + (c.y - y) * to.k, to.k) })
+  }
+  get hasClip() { return !!copied }
+  /** From the menu: where the person clicked, unless the copy comes from another page. Then it keeps its place. */
+  pasteAt(x: number, y: number) { return this.batch(async () => { const k = copied; if (!k) return; const here = k.page === this.doc.pages[this.page].id || this.objects.some(o => k.ids.has(o.id)); await this.paste(); const o = this.active, r = this.stage.getBoundingClientRect(), v = this.canvas.viewportTransform; if (!o || !here) return; o.setPositionByOrigin(new Point((x - r.left - v[4]) / v[0], (y - r.top - v[5]) / v[3]), 'center', 'center'); o.setCoords() }) }
   selectAll() { this.select(this.objects.filter(o => !o.locked && o.visible)) }
   toggleLock() { const on = !this.selection.some(o => o.locked); this.set({ locked: on }); this.select(this.selection) }
   editText() { const o = this.active as any; if (o instanceof IText && !this.stuck) { o.enterEditing(); o.selectAll(); this.canvas.requestRenderAll() } }
-  async duplicate() { const k = this.clip; await this.copy(); await this.paste(); this.clip = k }
+  async duplicate() { const k = copied; if (this.take()) await this.paste(); copied = k }
   copyStyle() { const o = this.active; if (!o) return; const keys = isText(o) ? ['fill', 'fontFamily', 'fontWeight', 'fontStyle', 'charSpacing', 'lineHeight', 'textAlign', 'shadow', 'stroke', 'strokeWidth', 'paintFirst', 'textBackgroundColor', 'look', 'opacity'] : ['fill', 'stroke', 'strokeWidth', 'shadow', 'opacity']; this.style = Object.fromEntries(keys.map(k => [k, (o as any)[k]])); this.emit() }
   pasteStyle() { if (this.style) this.set(this.style) } get hasStyle() { return !!this.style }
   group() { const s = this.objects.filter(o => this.selection.includes(o)); if (s.length < 2) return; this.canvas.discardActiveObject(); this.canvas.remove(...s); const g = new Group(s); g.set({ id: uid(), name: 'Group' } as any); this.canvas.add(g); this.canvas.setActiveObject(g); this.commit() }

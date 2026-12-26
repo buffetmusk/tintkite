@@ -17,7 +17,7 @@ async function scenario(name, fn, { browser = cr, view = { width: 1360, height: 
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()))
   const t = Date.now(); try { await p.goto(url); await fn(p, s => p.screenshot({ path: shots + s + '.png' })); assert.deepEqual(errs, []); console.log('PASS', name, Date.now() - t + 'ms'); return true } catch (e) { console.log('FAIL', name, String(e.stack).slice(0, 700), errs.slice(0, 3)); await p.screenshot({ path: shots + 'fail-' + name.replace(/\W/g, '-') + '.png' }).catch(() => {}); return false } finally { await c.close() }
 }
-const blank = async (p, f = 'Square post') => { await p.getByRole('button', { name: 'New design' }).click(); await p.getByRole('button', { name: f }).click(); await p.locator('.side .insp').waitFor({ state: 'attached' }) }
+const blank = async (p, f = 'Square post') => { await p.getByRole('button', { name: 'New design' }).click(); await p.getByRole('dialog').getByRole('button', { name: f }).click(); await p.locator('.side .insp').waitFor({ state: 'attached' }) }
 const start = async (p, t) => { await p.getByRole('button', { name: t, exact: true }).click(); await p.locator('.side .insp').waitFor({ state: 'attached' }) }
 const dock = (p, n) => p.locator('.dock').getByRole('button', { name: n, exact: true }).click()
 const st = p => p.evaluate(() => { const e = window.tintkite; return { n: e.objects.length, pages: e.doc.pages.length, page: e.page, types: e.objects.map(o => o.type) } })
@@ -69,6 +69,24 @@ const jobs = [
     await p.keyboard.press('Meta+a'); await right(1); assert.equal(await p.evaluate(() => tintkite.selection.length), 3); await item('Space evenly across').waitFor(); await s('menu-many'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await p.waitForFunction(() => tintkite.objects.length === 1); await p.keyboard.press('Shift+F10'); await item('Ungroup').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('menu').waitFor({ state: 'detached' }); assert.equal((await st(p)).n, 1)
     // Near the corner the menu stays on screen. Snapping can be turned off and stays off.
     await p.getByRole('button', { name: 'More actions' }).click(); const b = await p.getByRole('menu').boundingBox(); assert.ok(b.x + b.width <= 1360 && b.y + b.height <= 860); await p.keyboard.press('Escape'); await right(-1); await p.getByRole('menuitemcheckbox', { name: 'Snapping' }).click(); assert.equal(await p.evaluate(() => localStorage.getItem('snapping')), 'off')
+  }),
+  run('paste keeps its place', async p => {
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const mid = () => p.evaluate(() => tintkite.objects.map(o => { const c = o.getCenterPoint(); return [Math.round(c.x), Math.round(c.y), Math.round(o.getScaledWidth())] })), n = k => p.waitForFunction(k => tintkite.objects.length === k, k), key = k => p.keyboard.press(k)
+    const put = (l, t) => p.evaluate(([l, t]) => { tintkite.addShape('square', '#cc3333'); const o = tintkite.active; o.scaleToWidth(200); o.set({ left: l, top: t }); o.setCoords(); tintkite.commit() }, [l, t])
+    const paste = async () => { const [x, y] = await p.evaluate(() => { const v = tintkite.canvas.viewportTransform, r = document.querySelector('.stage').getBoundingClientRect(); return [r.x + 540 * v[0] + v[4], r.y + 80 * v[3] + v[5]] }); await p.mouse.click(x, y, { button: 'right' }); await p.getByRole('menuitem', { name: 'Paste' }).click() }
+    // An older picture on the computer's clipboard must not come back instead of what was just copied.
+    await blank(p); await p.evaluate(async b => navigator.clipboard.write([new ClipboardItem({ 'image/png': (await fetch('data:image/png;base64,' + b)).blob() })]), (await png(p)).toString('base64'))
+    await put(800, 850); const [a] = await mid(); await key('Meta+c'); await p.waitForFunction(async () => (await navigator.clipboard.read())[0].types.includes('text/plain'))
+    // Same page: beside the original, and each one beside the last. After a cut: back where it was.
+    await key('ControlOrMeta+v'); await n(2); await key('ControlOrMeta+v'); await n(3); const l = await mid(); assert.ok(l[1][0] > l[0][0] && l[2][0] > l[1][0], JSON.stringify(l)); await key('Meta+z'); await n(2); await key('Meta+z'); await n(1)
+    await key('Meta+a'); await key('Meta+x'); await n(0); await key('ControlOrMeta+v'); await n(1); assert.deepEqual(await mid(), [a])
+    // Another page, by keyboard and by menu.
+    await p.evaluate(() => tintkite.addPage()); await n(0); await key('ControlOrMeta+v'); await n(1); assert.deepEqual(await mid(), [a]); await key('Meta+z'); await n(0); await paste(); await n(1); assert.deepEqual(await mid(), [a])
+    // Two things together, in another design of the same size.
+    await put(100, 100); const two = await mid(); await key('Meta+a'); await key('Meta+c'); await p.getByRole('button', { name: 'All designs' }).click(); await blank(p); await n(0); await key('ControlOrMeta+v'); await n(2); assert.deepEqual(await mid(), two)
+    // A taller design: the corners stay the corners. One thing, bottom right.
+    await p.evaluate(() => tintkite.select([tintkite.objects[0]])); await key('Meta+c'); await p.getByRole('button', { name: 'All designs' }).click(); await blank(p, 'Story'); await n(0); await key('ControlOrMeta+v'); await n(1); const h = await p.evaluate(() => tintkite.doc.h); assert.deepEqual(await mid(), [[a[0], h - (1080 - a[1]), a[2]]])
   }),
   run('drag snaps and types', async p => {
     await blank(p); await p.evaluate(() => tintkite.addShape('square', '#cc3333')); await p.evaluate(() => { tintkite.active.set({ left: 100, top: 100 }); tintkite.active.setCoords(); tintkite.commit() })

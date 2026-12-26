@@ -11,6 +11,7 @@ import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } 
 import { Inspector } from './Inspector'
 import { AiPanel } from './AiPanel'
 import { Timeline } from './Timeline'
+import { Cropper } from './Cropper'
 import { host } from '../lib/ai'
 import { keys, screen } from '../lib/platform'
 const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Media', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
@@ -19,7 +20,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
   const [panel, setPanel] = useState(''), [modal, setModal] = useState(''), [sheet, setSheet] = useState<'' | 'edit' | 'pages'>(''); useSyncExternalStore(e.subscribe, e.snapshot)
   useEffect(() => {
     const c = document.createElement('canvas'); stage.current!.appendChild(c); e.onSave = async d => { try { await putDoc(d) } catch (x) { toast('Could not save. Free up some space on this device.', true); throw x } }
-    e.mount(c, stage.current!).then(() => { setReady(true); host.engine = e; if (e.objects.length === 1 && isImage(e.objects[0]) && !e.objects[0].locked) e.select(e.objects); addVersion(structuredClone(doc)).catch(() => {}) }, x => { console.error(x); toast('This design could not be opened.') }); (window as any).tintkite = e
+    e.onCrop = () => { e.halt(); setModal('crop') }; e.mount(c, stage.current!).then(() => { setReady(true); host.engine = e; if (e.objects.length === 1 && isImage(e.objects[0]) && !e.objects[0].locked) e.select(e.objects); addVersion(structuredClone(doc)).catch(() => {}) }, x => { console.error(x); toast('This design could not be opened.') }); (window as any).tintkite = e
     const hide = () => { if (document.visibilityState === 'hidden') { e.flush().catch(() => {}) } }; document.addEventListener('visibilitychange', hide)
     return () => { document.removeEventListener('visibilitychange', hide); if (host.engine === e) host.engine = null; e.dispose(); stage.current?.replaceChildren() }
   }, [])
@@ -28,7 +29,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
   const actions: [string, string, () => any][] = [
     ['Export', '⌘E', () => setModal('export')], ['Resize', '', () => setModal('resize')], ['Check design', '', () => setModal('check')], ['Fill from a spreadsheet', '', () => setModal('bulk')], ['Earlier versions', '', () => setModal('history')], ['Present', '', () => setModal('present')],
     ['Duplicate', '⌘D', () => e.duplicate()], ['Copy style', '⌥⌘C', () => e.copyStyle()], ['Paste style', '⌥⌘V', () => e.pasteStyle()], ['Group', '⌘G', () => e.group()], ['Ungroup', '⇧⌘G', () => e.ungroup()], ['Select everything', '⌘A', () => e.select(e.objects.filter(o => !o.locked && o.visible))],
-    ['Bring to front', ']', () => e.order('front')], ['Send to back', '[', () => e.order('back')], ['Space evenly across', '', () => e.align('spreadX')], ['Space evenly down', '', () => e.align('spreadY')], ['Tidy into a grid', '', () => e.align('tidy')], ['Add page', '', () => e.addPage()], ['Duplicate page', '', () => e.copyPage()], ['Fit to screen', '⌘0', () => e.fit()],
+    ...(isImage(e.active!) ? [['Crop', '', () => setModal('crop')] as [string, string, () => any]] : []), ['Bring to front', ']', () => e.order('front')], ['Send to back', '[', () => e.order('back')], ['Space evenly across', '', () => e.align('spreadX')], ['Space evenly down', '', () => e.align('spreadY')], ['Tidy into a grid', '', () => e.align('tidy')], ['Add page', '', () => e.addPage()], ['Duplicate page', '', () => e.copyPage()], ['Fit to screen', '⌘0', () => e.fit()],
     ...DOCK.map(([n]) => ['Add: ' + n, '', () => setPanel(n)] as [string, string, () => any]),
   ]
   useEffect(() => {
@@ -58,6 +59,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
     <nav className="dock" aria-label="Add">{DOCK.map(([n, I]) => <button key={n} aria-pressed={panel === n} onClick={() => { setSheet(''); setPanel(panel === n ? '' : n) }}><I size={20} strokeWidth={1.75} />{n}</button>)}<button className="phone" aria-pressed={sheet === 'pages'} onClick={() => { setPanel(''); setSheet(sheet === 'pages' ? '' : 'pages') }}><Files size={20} strokeWidth={1.75} />Pages</button></nav>
     <button className="editpill" aria-pressed={sheet === 'edit'} onClick={() => { setPanel(''); if (sheet !== 'edit') e.reveal(); else e.fit(); setSheet(sheet === 'edit' ? '' : 'edit') }}><SlidersHorizontal size={16} />{sheet === 'edit' ? 'Done' : 'Edit'}</button>
     <aside className={'side' + (sheet === 'edit' ? ' up' : '')}>{ready && <Inspector e={e} onResize={() => setModal('resize')} />}</aside>
+    {modal === 'crop' && isImage(e.active!) && <Cropper e={e} o={e.active} onClose={() => setModal('')} />}
     {modal === 'find' && <Find actions={actions} onClose={() => setModal('')} />}{modal === 'export' && <Export e={e} onClose={() => setModal('')} />}{modal === 'resize' && <Resize e={e} onClose={() => setModal('')} />}{modal === 'check' && <Check e={e} onClose={() => setModal('')} />}{modal === 'bulk' && <Bulk e={e} onOpen={onOpen} onClose={() => setModal('')} />}{modal === 'history' && <History e={e} onClose={() => setModal('')} />}{modal === 'present' && <Present d={e.doc} at={e.page} onClose={() => setModal('')} />}
   </div>
 }

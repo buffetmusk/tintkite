@@ -6,6 +6,7 @@ import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
 import { frames, importMusic, importVideo, isAudio, isVideo, listen, Live, loudness, posterAt } from './video'
 import { refitPage, snap, type Box } from './layout'
+import type { Area } from './crop'
 
 // Sizes are stored precisely, so a block that fills the page still reaches the edge after resizing.
 config.configure({ textureSize: 4096, NUM_FRACTION_DIGITS: 8 })
@@ -58,6 +59,7 @@ export class Engine {
     c.on('mouse:up', () => { this.guides = { x: null, y: null }; c.requestRenderAll() })
     c.on('after:render', () => this.drawGuides())
     for (const ev of ['selection:created', 'selection:updated', 'selection:cleared', 'object:scaling', 'object:rotating', 'text:editing:entered'] as const) c.on(ev, () => this.emit())
+    c.on('mouse:dblclick', e => { const o = e.target as FO; if (o && isImage(o) && !o.locked) { this.select([o]); this.onCrop?.() } })
     c.on('object:modified', () => this.commit()); c.on('text:editing:exited', () => this.commit()); c.on('text:changed', () => this.emit())
     c.on('path:created', (e: any) => { e.path.set({ id: uid(), name: 'Drawing' }); this.commit() })
     this.ro = new ResizeObserver(() => { c.setDimensions({ width: stage.clientWidth, height: stage.clientHeight }); this.userZoomed ? c.requestRenderAll() : this.fit() }); this.ro.observe(stage)
@@ -282,11 +284,13 @@ export class Engine {
     else { const k = Math.min(n.width / w, n.height / h); o.set({ width: w * k, height: h * k, cropX: (n.width - w * k) / 2, cropY: (n.height - h * k) / 2, scaleX: o.scaleX / k, scaleY: o.scaleY / k }) ; if (o.clipPath) this.mask(o, o.look?.mask ?? 'none', false) }
     o.applyFilters(); o.setCoords(); this.commit()
   }
-  crop(o: FabricImage & Obj, ratio: number | null, zoom = 1, px = 0.5, py = 0.5, done = true) {
-    const n = o.getOriginalSize(), r = ratio ?? n.width / n.height, seen = o.getScaledWidth(), c = o.getCenterPoint()
-    let w = Math.min(n.width, n.height * r) / zoom; const h = w / r
-    o.set({ width: w, height: h, cropX: (n.width - w) * px, cropY: (n.height - h) * py, look: { ...o.look, crop: { ratio, zoom, px, py } } }); o.scaleX = seen / w; o.scaleY = o.scaleX
-    o.setPositionByOrigin(c, 'center', 'center'); if (o.look?.mask) this.mask(o, o.look.mask, false); o.setCoords(); done ? this.commit() : this.canvas.requestRenderAll(); this.emit()
+  onCrop: (() => void) | null = null
+  /** Keep one part of a picture, given in its own pixels. What stays does not move or change size. A page that was just this picture shrinks with it. */
+  cropTo(o: FabricImage & Obj, b: Area) {
+    const r = o.getBoundingRect(), full = this.objects.length === 1 && this.doc.pages.length === 1 && Math.abs(r.left) < 1.5 && Math.abs(r.top) < 1.5 && Math.abs(r.width - this.doc.w) < 1.5 && Math.abs(r.height - this.doc.h) < 1.5
+    const c = new Point(b.x + b.w / 2 - o.cropX - o.width / 2, b.y + b.h / 2 - o.cropY - o.height / 2).transform(o.calcTransformMatrix())
+    o.set({ width: b.w, height: b.h, cropX: b.x, cropY: b.y, look: { ...o.look, crop: undefined }, dirty: true }); o.setPositionByOrigin(c, 'center', 'center'); if (o.look?.mask) this.mask(o, o.look.mask, false); o.setCoords(); this.commit()
+    if (full) { this.select([o]); return this.fitPage() }
   }
   mask(o: FO, kind: string, done = true) {
     const w = o.width, h = o.height, m = Math.min(w, h), at = { left: -w / 2, top: -h / 2 }; let c: any

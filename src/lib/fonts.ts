@@ -1,12 +1,33 @@
 import { cache } from 'fabric'
-import '@fontsource-variable/inter'; import '@fontsource-variable/fraunces'; import '@fontsource-variable/space-grotesk'
-import '@fontsource-variable/archivo'; import '@fontsource-variable/bricolage-grotesque'; import '@fontsource-variable/playfair-display'
-import '@fontsource-variable/caveat'; import '@fontsource-variable/syne'; import '@fontsource-variable/lora'
-import '@fontsource-variable/jetbrains-mono'; import '@fontsource-variable/outfit'
-import '@fontsource/dm-serif-display'; import '@fontsource/bebas-neue'; import '@fontsource/pacifico'
+import '@fontsource-variable/inter'; import '@fontsource-variable/dm-sans'; import '@fontsource-variable/figtree'; import '@fontsource-variable/lexend'
+import '@fontsource-variable/manrope'; import '@fontsource-variable/montserrat'; import '@fontsource-variable/nunito'; import '@fontsource-variable/open-sans'
+import '@fontsource-variable/outfit'; import '@fontsource-variable/plus-jakarta-sans'; import '@fontsource/poppins'; import '@fontsource-variable/public-sans'
+import '@fontsource-variable/raleway'; import '@fontsource-variable/rubik'; import '@fontsource-variable/sora'; import '@fontsource-variable/space-grotesk'
+import '@fontsource-variable/urbanist'; import '@fontsource-variable/work-sans'; import '@fontsource-variable/bricolage-grotesque'; import '@fontsource/abril-fatface'
+import '@fontsource/alfa-slab-one'; import '@fontsource/anton'; import '@fontsource-variable/archivo'; import '@fontsource/archivo-black'
+import '@fontsource/bebas-neue'; import '@fontsource/bungee'; import '@fontsource-variable/league-spartan'; import '@fontsource/lobster'
+import '@fontsource-variable/oswald'; import '@fontsource/righteous'; import '@fontsource-variable/roboto-condensed'; import '@fontsource/shrikhand'
+import '@fontsource-variable/syne'; import '@fontsource-variable/unbounded'; import '@fontsource-variable/bodoni-moda'; import '@fontsource-variable/cinzel'
+import '@fontsource-variable/cormorant'; import '@fontsource-variable/crimson-pro'; import '@fontsource/dm-serif-display'; import '@fontsource-variable/eb-garamond'
+import '@fontsource-variable/fraunces'; import '@fontsource/instrument-serif'; import '@fontsource-variable/libre-baskerville'; import '@fontsource-variable/lora'
+import '@fontsource-variable/merriweather'; import '@fontsource-variable/newsreader'; import '@fontsource-variable/playfair-display'; import '@fontsource-variable/roboto-slab'
+import '@fontsource/amatic-sc'; import '@fontsource-variable/caveat'; import '@fontsource-variable/dancing-script'; import '@fontsource/great-vibes'
+import '@fontsource/indie-flower'; import '@fontsource/kalam'; import '@fontsource/pacifico'; import '@fontsource/permanent-marker'
+import '@fontsource/sacramento'; import '@fontsource/satisfy'; import '@fontsource/shadows-into-light'; import '@fontsource-variable/jetbrains-mono'
+import '@fontsource/press-start-2p'; import '@fontsource/space-mono'; import '@fontsource/special-elite'; import '@fontsource/vt323'
+import '@fontsource-variable/noto-sans-devanagari'; import '@fontsource-variable/baloo-2'; import '@fontsource/poppins/700.css'; import '@fontsource/kalam/700.css'
+import '@fontsource/amatic-sc/700.css'; import '@fontsource/space-mono/700.css'
 import { kv } from './db'
-export const FONTS = ['Inter Variable', 'Bricolage Grotesque Variable', 'Archivo Variable', 'Outfit Variable', 'Space Grotesk Variable', 'Syne Variable', 'Bebas Neue',
-  'Fraunces Variable', 'Playfair Display Variable', 'DM Serif Display', 'Lora Variable', 'Caveat Variable', 'Pacifico', 'JetBrains Mono Variable']
+/** Every font here is free for any use and ships with the app. */
+export const GROUPS: Record<string, string[]> = {
+  Clean: ['Inter Variable', 'DM Sans Variable', 'Figtree Variable', 'Lexend Variable', 'Manrope Variable', 'Montserrat Variable', 'Nunito Variable', 'Open Sans Variable', 'Outfit Variable', 'Plus Jakarta Sans Variable', 'Poppins', 'Public Sans Variable', 'Raleway Variable', 'Rubik Variable', 'Sora Variable', 'Space Grotesk Variable', 'Urbanist Variable', 'Work Sans Variable'],
+  Bold: ['Bricolage Grotesque Variable', 'Abril Fatface', 'Alfa Slab One', 'Anton', 'Archivo Variable', 'Archivo Black', 'Bebas Neue', 'Bungee', 'League Spartan Variable', 'Lobster', 'Oswald Variable', 'Righteous', 'Roboto Condensed Variable', 'Shrikhand', 'Syne Variable', 'Unbounded Variable'],
+  Classic: ['Bodoni Moda Variable', 'Cinzel Variable', 'Cormorant Variable', 'Crimson Pro Variable', 'DM Serif Display', 'EB Garamond Variable', 'Fraunces Variable', 'Instrument Serif', 'Libre Baskerville Variable', 'Lora Variable', 'Merriweather Variable', 'Newsreader Variable', 'Playfair Display Variable', 'Roboto Slab Variable'],
+  Handwritten: ['Amatic SC', 'Caveat Variable', 'Dancing Script Variable', 'Great Vibes', 'Indie Flower', 'Kalam', 'Pacifico', 'Permanent Marker', 'Sacramento', 'Satisfy', 'Shadows Into Light'],
+  Typewriter: ['JetBrains Mono Variable', 'Press Start 2P', 'Space Mono', 'Special Elite', 'VT323'],
+  Hindi: ['Noto Sans Devanagari Variable', 'Baloo 2 Variable'],
+}
+export const FONTS = Object.values(GROUPS).flat()
 export const custom: string[] = []
 export const label = (f: string) => f.replace(' Variable', '')
 export async function addFont(name: string, data: ArrayBuffer, save = true) {

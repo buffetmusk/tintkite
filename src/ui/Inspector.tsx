@@ -5,7 +5,7 @@ import { ANIMS, Engine, isImage, isText, type FO } from '../lib/engine'
 import { colorsOf } from '../lib/layout'
 import { cutout } from '../lib/cutout'
 import { getAsset, dehydrate } from '../lib/db'
-import { custom, FONTS, label } from '../lib/fonts'
+import { FontPick } from './FontPick'
 import { filmstrip, MAX_SECONDS } from '../lib/video'
 import { lasts, lines } from '../lib/cuts'
 import { listen } from '../lib/video'
@@ -43,7 +43,8 @@ function PageSet({ e, sw, onResize }: { e: Engine; sw: string[]; onResize: () =>
 function TextSet({ e, o, sw }: { e: Engine; o: any; sw: string[] }) {
   const done = () => e.commit(), bold = Number(o.fontWeight) >= 600 || o.fontWeight === 'bold', size = Math.round(o.fontSize * o.scaleY)
   return <><section>{o.curve ? <textarea aria-label="Text" rows={2} defaultValue={o.text} onBlur={x => { o.set({ text: x.target.value || ' ' }); e.curve(o, o.curve) }} /> : null}
-    <div className="inline"><select aria-label="Font" value={o.fontFamily} onChange={x => e.setFont(x.target.value)}>{[...custom, ...FONTS].map(f => <option key={f} value={f}>{label(f)}</option>)}</select><Num label="Size" value={size} min={1} onSet={n => e.set({ fontSize: n })} /></div>
+    <FontPick name="Font" value={o.fontFamily} onPick={f => e.setFont(f)} />
+    <Row label="Size"><Num label="Size" value={size} min={1} onSet={n => e.set({ fontSize: n })} /></Row>
     <div className="bar tight"><Btn icon={Bold} label="Bold" on={bold} onClick={() => e.set({ fontWeight: bold ? 400 : 700 })} /><Btn icon={Italic} label="Italic" on={o.fontStyle === 'italic'} onClick={() => e.set({ fontStyle: o.fontStyle === 'italic' ? 'normal' : 'italic' })} /><Btn icon={Underline} label="Underline" on={o.underline} onClick={() => e.set({ underline: !o.underline })} /><Btn icon={Strikethrough} label="Strike through" on={o.linethrough} onClick={() => e.set({ linethrough: !o.linethrough })} />{([['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight], ['justify', AlignJustify]] as const).map(([k, I]) => <Btn key={k} icon={I} label={'Text ' + k} on={o.textAlign === k} onClick={() => e.set({ textAlign: k })} />)}</div>
     <Color label="Colour" value={o.look?.base ?? o.fill} swatches={sw} onChange={c => { e.set({ fill: c, look: { ...o.look, base: undefined } }, false) }} onDone={() => (o.look?.fx && o.look.fx !== 'none' ? e.effect(o.look.fx) : done())} />
     <Slide label="Letters" min={-100} max={500} value={o.charSpacing} onChange={v => e.set({ charSpacing: v }, false)} onDone={done} /><Slide label="Lines" min={0.7} max={2.2} step={0.02} value={o.lineHeight} onChange={v => e.set({ lineHeight: v }, false)} onDone={done} /></section>
@@ -51,14 +52,13 @@ function TextSet({ e, o, sw }: { e: Engine; o: any; sw: string[] }) {
 }
 function CurveSlide({ e, o }: { e: Engine; o: any }) { const [v, set] = useState(o.curve ?? 0); useEffect(() => set(o.curve ?? 0), [o.curve]); return <Slide label="Curve" min={-100} max={100} step={5} value={v} onChange={set} onDone={() => { if (v !== (o.curve ?? 0)) e.curve(o, v) }} /> }
 function PhotoSet({ e, o }: { e: Engine; o: any }) {
-  const { toast } = useApp(), [busy, setBusy] = useState(false), t = o.look?.tune ?? {}, c = o.look?.crop ?? { ratio: null, zoom: 1, px: 0.5, py: 0.5 }, done = () => e.commit()
+  const { toast } = useApp(), [busy, setBusy] = useState(false), t = o.look?.tune ?? {}, done = () => e.commit()
   const cut = async () => { setBusy(true); try { const id = dehydrate(`"${o.getSrc()}"`).match(/asset:([a-z0-9]+)/)?.[1], b = id && (await getAsset(id)); if (!b) throw new Error('This picture could not be read'); const done = await cutout(b, s => toast(s, true)), home = e.doc.pages.findIndex(p => JSON.parse(p.json).objects.some((x: any) => x.id === o.id)); if (home < 0) throw new Error('gone')
     // The person may have changed page or undone something meanwhile, so find the live picture again.
     await e.goto(home); await e.replaceImage(e.objects.find(x => x.id === o.id) as any, done, true); toast('Background removed') } catch (x: any) { console.error(x); toast(navigator.onLine ? 'The background could not be removed.' : 'The first cut-out needs the internet.') } setBusy(false) }
   const S = (k: string, l: string, min: number, max: number, step = 0.02) => <Slide label={l} min={min} max={max} step={step} value={t[k] ?? 0} onChange={v => e.filter(o, { ...t, [k]: v }, false)} onDone={done} />
   return <>{o.clip ? o.clip.sound && <section><Slide label="Volume" min={0} max={100} value={Math.round(o.clip.volume * 100)} onChange={v => e.setVolume(o, v / 100, false)} onDone={done} /></section> : <section><button className="big" disabled={busy} onClick={cut}>{busy ? 'Working' : 'Remove background'}</button><button className="text" onClick={async () => { const [f] = await pick('image/*'); if (f) e.replaceImage(o, f).catch(() => toast('That file could not be opened.')) }}>Swap picture</button></section>}
-    <section><label className="row"><span>Crop</span><select value={String(c.ratio)} onChange={x => e.crop(o, x.target.value === 'null' ? null : +x.target.value, c.zoom, c.px, c.py)}>{[['Original', null], ['Square', 1], ['4 : 5', 0.8], ['9 : 16', 0.5625], ['3 : 2', 1.5], ['16 : 9', 1.7778]].map(([l, r]) => <option key={String(l)} value={String(r)}>{l}</option>)}</select></label>
-      <Slide label="Zoom" min={1} max={4} step={0.05} value={c.zoom} onChange={v => e.crop(o, c.ratio, v, c.px, c.py, false)} onDone={done} />{(c.zoom > 1 || c.ratio) && <><Slide label="Across" min={0} max={1} step={0.01} value={c.px} onChange={v => e.crop(o, c.ratio, c.zoom, v, c.py, false)} onDone={done} /><Slide label="Down" min={0} max={1} step={0.01} value={c.py} onChange={v => e.crop(o, c.ratio, c.zoom, c.px, v, false)} onDone={done} /></>}
+    <section><Row label="Crop"><button className="mini" disabled={!!o.locked} onClick={() => e.onCrop?.()}>Crop</button></Row>
       <label className="row"><span>Frame</span><select value={o.look?.mask ?? 'none'} onChange={x => e.mask(o, x.target.value)}>{['none', 'rounded', 'circle', 'arch'].map(k => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>{e.doc.pages.length === 1 && (Math.abs(o.getBoundingRect().width - e.doc.w) > 1 || Math.abs(o.getBoundingRect().height - e.doc.h) > 1) && <button className="mini" onClick={() => e.fitPage()}>Fit page to {o.clip ? 'video' : 'picture'}</button>}</section>
     <section><label className="row"><span>Look</span><select value={LOOKS.find(l => JSON.stringify(l[1]) === JSON.stringify(t))?.[0] ?? 'Custom'} onChange={x => e.filter(o, LOOKS.find(l => l[0] === x.target.value)?.[1] ?? t)}>{LOOKS.map(l => <option key={l[0]}>{l[0]}</option>)}<option disabled>Custom</option></select></label><details><summary>Adjust</summary>{S('brightness', 'Light', -0.6, 0.6)}{S('contrast', 'Contrast', -0.6, 0.6)}{S('saturation', 'Colour', -1, 1)}{S('hue', 'Hue', -1, 1)}{S('blur', 'Blur', 0, 1)}{S('noise', 'Grain', 0, 200, 5)}{S('pixelate', 'Pixels', 0, 60, 2)}</details></section></>
 }

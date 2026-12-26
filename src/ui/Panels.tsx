@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Engine, newPage } from '../lib/engine'
 import { TEMPLATES, TEMPLATE_TAGS, PALETTES, type Template } from '../lib/templates'
 import { colorsOf, paletteMap, parseCsv, refitPage, swapColors } from '../lib/layout'
-import { addFont, custom, FONTS, label } from '../lib/fonts'
+import { addFont, label } from '../lib/fonts'
+import { FontPick } from './FontPick'
 import { assetUrl } from '../lib/db'
 import { X } from 'lucide-react'
 import type { ChartKind } from '../lib/types'
@@ -58,7 +59,7 @@ export function BrandPanel({ e }: P) {
   const { brand, setBrand, toast } = useApp(), [logos, setL] = useState<[string, string][]>([])
   useEffect(() => { Promise.all(brand.logos.map(async id => [id, await assetUrl(id)] as [string, string])).then(setL) }, [brand.logos])
   const codes = [...new Set((brand.rules?.match(/#[0-9a-f]{6}\b/gi) ?? []).map(c => c.toUpperCase()))].slice(0, 6), found = codes.some(c => !brand.colors.some(b => b.toUpperCase() === c)) ? codes : []
-  const font = (k: 'heading' | 'body') => <label className="row"><span>{k === 'heading' ? 'Headings' : 'Body'}</span><select value={brand[k]} onChange={x => setBrand({ ...brand, [k]: x.target.value })}>{[...custom, ...FONTS].map(f => <option key={f} value={f}>{label(f)}</option>)}</select></label>
+  const font = (k: 'heading' | 'body') => <div className="face"><span>{k === 'heading' ? 'Headings' : 'Body'}</span><FontPick name={k === 'heading' ? 'Heading font' : 'Body font'} value={brand[k]} onPick={f => setBrand({ ...brand, [k]: f })} /></div>
   return <><h3>Your colours</h3><div className="swatches">{brand.colors.map((c, i) => <label key={i} className="dot" style={{ background: c }} onContextMenu={x => { x.preventDefault(); if (brand.colors.length > 2) setBrand({ ...brand, colors: brand.colors.filter((_, n) => n !== i) }) }}><input type="color" aria-label={'Brand colour ' + (i + 1)} value={c} onChange={x => setBrand({ ...brand, colors: brand.colors.map((k, n) => n === i ? x.target.value : k) })} /></label>)}<button className="dot add" aria-label="Add a colour" onClick={() => setBrand({ ...brand, colors: [...brand.colors, '#E5573F'] })}>+</button></div>
     {font('heading')}{font('body')}<button className="text" onClick={async () => { for (const f of await pick('.ttf,.otf,.woff,.woff2')) try { await addFont(f.name.replace(/\.\w+$/, ''), await f.arrayBuffer()); setBrand({ ...brand }); toast('Font added') } catch { toast('That font file could not be read.') } }}>Add a font file</button>
     <h3>Logos and pictures</h3><div className="shapes">{logos.map(([id, u]) => <span key={id} className="tilebox"><button aria-label="Add to design" onClick={() => e.addAsset(id, { name: 'Logo' })}><img src={u} alt="" /></button><button className="off" aria-label="Remove from brand" onClick={() => setBrand({ ...brand, logos: brand.logos.filter(x => x !== id) })}><X size={12} /></button></span>)}<button className="add" aria-label="Add logos or pictures" onClick={async () => { const got: string[] = []; for (const f of await pick('image/*', true)) try { got.push((await attach(f))[0].asset!) } catch (x: any) { toast(x.message) } if (got.length) setBrand({ ...brand, logos: [...brand.logos, ...got] }) }}>+</button></div>

@@ -1,11 +1,12 @@
 // Drives the built app like a person would. Each scenario has its own browser context, and they run side by side.
-import { chromium, webkit } from 'playwright'
+import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { mkdirSync, statSync, writeFileSync, readFileSync } from 'fs'
 import assert from 'assert/strict'
-const shots = new URL('./shots/', import.meta.url).pathname; mkdirSync(shots, { recursive: true })
+import { fileURLToPath } from 'url'
+const shots = fileURLToPath(new URL('./shots/', import.meta.url)); mkdirSync(shots, { recursive: true })
 const srv = await preview({ preview: { port: 4179, strictPort: true }, logLevel: 'error' }), url = 'http://localhost:4179/'
-const [cr, wk] = await Promise.all([chromium.launch({ channel: 'chromium' }).catch(() => chromium.launch()), webkit.launch()])
+const cr = await chromium.launch({ channel: 'chromium' }).catch(() => chromium.launch())
 const only = process.argv[2]
 async function run(name, fn, { browser = cr, view = { width: 1360, height: 860 }, ...o } = {}) {
   if (only && !name.includes(only)) return true
@@ -74,8 +75,10 @@ const jobs = [
     writeFileSync(shots + 'l.csv', 'name\nAda\nBo\nCy\n'); await cmd('Fill from'); const [ch] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'Choose a CSV file' }).click()]); await ch.setFiles(shots + 'l.csv'); await p.waitForFunction(() => canwow.doc.pages.length === 3 && canwow.objects.some(o => o.text === 'Hi Ada')); await p.getByRole('button', { name: 'All designs' }).click(); await p.locator('.home').waitFor(); await p.waitForTimeout(500); await s('home-yours')
   }),
   run('present', async (p, s) => { await start(p, 'Pitch deck'); await p.locator('header').getByRole('button', { name: 'Present' }).click(); await p.locator('.present canvas').waitFor(); await p.waitForTimeout(300); await s('present'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await p.locator('.present').waitFor({ state: 'detached' }) }),
-  run('iphone', async (p, s) => {
+  run('phone', async (p, s) => {
     await p.waitForFunction(() => document.querySelectorAll('.tile img').length >= 24); await s('phone-home'); await start(p, 'Gallery night'); await p.waitForTimeout(500); await s('phone-editor'); const xb = await p.getByRole('button', { name: 'Export' }).boundingBox(); assert.ok(xb.x + xb.width <= 390, 'Export is on screen'); await dock(p, 'Text'); await s('phone-text'); await p.getByRole('button', { name: 'Subheading' }).click(); await p.locator('.editpill').click(); await p.waitForTimeout(200); await s('phone-edit'); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await p.locator('.editpill').click(); await dock(p, 'Pages'); await p.getByRole('button', { name: 'Add page' }).click(); await p.waitForFunction(() => canwow.doc.pages.length === 2)
-  }, { browser: wk, view: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }),
+    // Android's Back: closes the sheet, then a dialog, then the design; at home there is nothing left to close.
+    const back = () => p.evaluate(() => canwowBack()); assert.equal(await back(), true); await p.locator('.pages.up').waitFor({ state: 'detached' }); await p.getByRole('button', { name: 'Export' }).click(); await p.locator('dialog').waitFor(); await back(); await p.locator('dialog').waitFor({ state: 'detached' }); assert.ok(await p.locator('.editor').isVisible()); await back(); await p.locator('.home').waitFor(); assert.equal(await back(), false)
+  }, { view: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }),
 ]
-const ok = await Promise.all(jobs); await Promise.all([cr.close(), wk.close()]); await srv.close(); console.log(ok.filter(Boolean).length + '/' + ok.length); process.exit(ok.every(Boolean) ? 0 : 1)
+const ok = await Promise.all(jobs); await cr.close(); await srv.close(); console.log(ok.filter(Boolean).length + '/' + ok.length); process.exit(ok.every(Boolean) ? 0 : 1)

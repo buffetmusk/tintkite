@@ -1,12 +1,13 @@
 // AI connections, tested against the real desktop shell. OpenAI is played by a local stand-in, so no account is needed.
 import { _electron } from 'playwright'
 import assert from 'assert/strict'
+import { fileURLToPath } from 'url'
 import http from 'http'
 import crypto from 'crypto'
 import { spawn } from 'child_process'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-const shots = new URL('./shots/', import.meta.url).pathname, live = process.argv.includes('--live'), PORT = 47990 + (live ? 1 : 0), dir = mkdtempSync(tmpdir() + '/canwow-ai-')
+const shots = fileURLToPath(new URL('./shots/', import.meta.url)), live = process.argv.includes('--live'), PORT = 47990 + (live ? 1 : 0), dir = mkdtempSync(tmpdir() + '/canwow-ai-')
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), seen = []; let nonce, challenge, turn = 0, expires = 30
 const mock = http.createServer((q, r) => { let b = ''; q.on('data', d => (b += d)); q.on('end', () => {
   const u = new URL(q.url, 'http://x'), j = o => { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(o)) }; seen.push([q.method, u.pathname, b, q.headers.authorization])

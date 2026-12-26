@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toHex } from '../lib/layout'
 import type { Brand } from '../lib/types'
+import { android } from '../lib/platform'
 export const Ctx = createContext<{ toast: (s: string, sticky?: boolean) => void; brand: Brand; setBrand: (b: Brand) => void }>(null as any)
 export const useApp = () => useContext(Ctx)
 export function Btn({ icon: I, label, on, ...p }: { icon: any; label: string; on?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) { return <button type="button" className={'ib' + (on ? ' on' : '')} aria-label={label} title={label} aria-pressed={on} {...p}><I size={18} strokeWidth={1.75} /></button> }
@@ -23,5 +24,6 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   const r = useRef<HTMLDialogElement>(null); useEffect(() => { const d = r.current!; if (!d.open) d.showModal() }, [])
   return <dialog ref={r} className={wide ? 'wide' : ''} aria-label={title} onClose={onClose} onClick={e => { if (e.target === r.current) onClose() }}><div className="modal"><header><h2>{title}</h2><button type="button" className="text" onClick={onClose}>Close</button></header>{children}</div></dialog>
 }
-export function pick(accept: string, multiple = false): Promise<File[]> { return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => res([...(i.files ?? [])]); i.oncancel = () => res([]); i.click() }) }
+/** Android hides files whose extension it does not know, .canwow included, so there it offers every file and the reader checks. */
+export function pick(accept: string, multiple = false): Promise<File[]> { if (android && accept.startsWith('.')) accept = '*/*'; return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => res([...(i.files ?? [])]); i.oncancel = () => res([]); i.click() }) }
 export const Seg = ({ options, value, onPick, label }: { options: string[]; value: string; onPick: (s: string) => void; label: string }) => <div className="seg" role="group" aria-label={label}>{options.map(o => <button type="button" key={o} aria-pressed={o === value} onClick={() => onPick(o)}>{o[0].toUpperCase() + o.slice(1)}</button>)}</div>

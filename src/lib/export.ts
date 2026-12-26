@@ -3,14 +3,17 @@ import { buildStatic, isText, motionPlayer } from './engine'
 import { assetIdsIn, getAsset, putAsset, toDataUrl } from './db'
 import { toHex } from './layout'
 import { uid } from './types'
-import { Capacitor } from '@capacitor/core'
+import { android } from './platform'
 export type Kind = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg' | 'pptx' | 'mp4' | 'gif' | 'canwow'
 export interface Opts { scale: number; transparent: boolean; bleed: boolean; quality: number; pages: number[] }
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'design'
-export async function deliver(b: Blob, name: string) {
-  if (Capacitor.isNativePlatform()) {
+/** Android's share sheet often has no "save", so the file is kept in Documents as well. Returns where it went, if there is something to say. */
+export async function deliver(b: Blob, name: string): Promise<string | void> {
+  if (android) {
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')])
-    const { uri } = await Filesystem.writeFile({ path: name, data: (await toDataUrl(b)).split(',')[1], directory: Directory.Cache }); await Share.share({ title: name, files: [uri] }).catch(e => { if (!/cancel/i.test(String(e?.message))) throw e }); return
+    const data = (await toDataUrl(b)).split(',')[1], { uri } = await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })
+    const kept = await Filesystem.writeFile({ path: 'Canwow/' + name, data, directory: Directory.Documents, recursive: true }).then(() => true, () => false)
+    await Share.share({ title: name, files: [uri] }).catch(e => { if (!/cancel/i.test(String(e?.message))) throw e }); return kept ? 'Saved in Documents, Canwow' : undefined
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }

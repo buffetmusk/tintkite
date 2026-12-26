@@ -10,6 +10,7 @@ import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } 
 import { Inspector } from './Inspector'
 import { AiPanel } from './AiPanel'
 import { host } from '../lib/ai'
+import { keys, screen } from '../lib/platform'
 const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Photos', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
 export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; onOpen: (d: Doc) => void }) {
   const { toast } = useApp(), e = useMemo(() => new Engine({ ...doc }), []), stage = useRef<HTMLDivElement>(null), [ready, setReady] = useState(false)
@@ -21,6 +22,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
     return () => { document.removeEventListener('visibilitychange', hide); if (host.engine === e) host.engine = null; e.dispose(); stage.current?.replaceChildren() }
   }, [])
   const exit = async () => { await e.flush().catch(() => {}); onExit() }, close = useCallback(() => setPanel(''), [])
+  useEffect(() => { screen.back = () => { if (modal) setModal(''); else if (panel || sheet) { setPanel(''); setSheet('') } else exit(); return true }; return () => { screen.back = null } })
   const actions: [string, string, () => any][] = [
     ['Export', '⌘E', () => setModal('export')], ['Resize to other formats', '', () => setModal('resize')], ['Check design', '', () => setModal('check')], ['Fill from a spreadsheet', '', () => setModal('bulk')], ['Earlier versions', '', () => setModal('history')], ['Present', '', () => setModal('present')],
     ['Duplicate', '⌘D', () => e.duplicate()], ['Copy style', '⌥⌘C', () => e.copyStyle()], ['Paste style', '⌥⌘V', () => e.pasteStyle()], ['Group', '⌘G', () => e.group()], ['Ungroup', '⇧⌘G', () => e.ungroup()], ['Select everything', '⌘A', () => e.select(e.objects.filter(o => !o.locked && o.visible))],
@@ -66,12 +68,12 @@ function Pages({ e, ready }: { e: Engine; ready: boolean }) {
 }
 function Find({ actions, onClose }: { actions: [string, string, () => any][]; onClose: () => void }) {
   const [q, setQ] = useState(''), hits = actions.filter(a => a[0].toLowerCase().includes(q.toLowerCase())), run = (a?: (typeof actions)[0]) => { if (a) { onClose(); setTimeout(a[2]) } }
-  return <Modal title="Find" onClose={onClose}><input autoFocus type="search" placeholder="What do you want to do?" aria-label="Find an action" value={q} onChange={x => setQ(x.target.value)} onKeyDown={x => x.key === 'Enter' && run(hits[0])} /><div className="list">{hits.map(a => <button key={a[0]} onClick={() => run(a)}>{a[0]}<kbd>{a[1]}</kbd></button>)}</div></Modal>
+  return <Modal title="Find" onClose={onClose}><input autoFocus type="search" placeholder="What do you want to do?" aria-label="Find an action" value={q} onChange={x => setQ(x.target.value)} onKeyDown={x => x.key === 'Enter' && run(hits[0])} /><div className="list">{hits.map(a => <button key={a[0]} onClick={() => run(a)}>{a[0]}<kbd>{keys(a[1])}</kbd></button>)}</div></Modal>
 }
 const KINDS: [Kind, string, string][] = [['png', 'PNG', 'Sharp image'], ['jpg', 'JPG', 'Small image'], ['webp', 'WebP', 'Web image'], ['pdf', 'PDF', 'Print and share'], ['svg', 'SVG', 'Scales forever'], ['pptx', 'PowerPoint', 'Editable slides'], ['mp4', 'MP4', 'Video'], ['gif', 'GIF', 'Loop'], ['canwow', 'Canwow', 'Backup file']]
 function Export({ e, onClose }: { e: Engine; onClose: () => void }) {
   const { toast } = useApp(), [k, setK] = useState<Kind>('png'), [scale, setS] = useState(1), [tr, setT] = useState(false), [bl, setB] = useState(false), [all, setA] = useState(true), [run, setRun] = useState(-1), n = e.doc.pages.length
-  const go = async () => { setRun(0); try { await e.flush(); await exportDoc(e.doc, k, { scale, transparent: tr, bleed: bl, quality: 0.92, pages: all ? e.doc.pages.map((_, i) => i) : [e.page] }, setRun); toast('Exported'); onClose() } catch (x: any) { console.error(x); toast(x?.message ?? 'The export did not finish.'); setRun(-1) } }
+  const go = async () => { setRun(0); try { await e.flush(); await exportDoc(e.doc, k, { scale, transparent: tr, bleed: bl, quality: 0.92, pages: all ? e.doc.pages.map((_, i) => i) : [e.page] }, setRun).then(where => toast(where || 'Exported')); onClose() } catch (x: any) { console.error(x); toast(x?.message ?? 'The export did not finish.'); setRun(-1) } }
   return <Modal title="Export" onClose={onClose}><div className="kinds">{KINDS.map(([id, l, d]) => <button key={id} aria-pressed={k === id} onClick={() => setK(id)}><b>{l}</b>{d}</button>)}</div>
     {['png', 'jpg', 'webp'].includes(k) && <label className="row"><span>Size</span><select value={scale} onChange={x => setS(+x.target.value)}>{[0.5, 1, 2, 3, 4].map(s => <option key={s} value={s}>{Math.round(e.doc.w * s)} × {Math.round(e.doc.h * s)}</option>)}</select></label>}
     {['png', 'webp', 'svg'].includes(k) && <label className="row"><span>Clear background</span><input type="checkbox" checked={tr} onChange={x => setT(x.target.checked)} /></label>}{k === 'pdf' && <label className="row"><span>Bleed and crop marks</span><input type="checkbox" checked={bl} onChange={x => setB(x.target.checked)} /></label>}{n > 1 && k !== 'canwow' && <label className="row"><span>All {n} pages</span><input type="checkbox" checked={all} onChange={x => setA(x.target.checked)} /></label>}

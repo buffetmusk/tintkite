@@ -1,9 +1,10 @@
 // The real desktop shell: loads, saves across a restart, finds a photo, removes its background.
 import { _electron } from 'playwright'
 import assert from 'assert/strict'
+import { fileURLToPath } from 'url'
 import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
-const dir = mkdtempSync(tmpdir() + '/canwow-'), shots = new URL('./shots/', import.meta.url).pathname
+const dir = mkdtempSync(tmpdir() + '/canwow-'), shots = fileURLToPath(new URL('./shots/', import.meta.url))
 const open = async () => { const a = await _electron.launch({ args: ['.', '--user-data-dir=' + dir], env: { ...process.env, CANWOW_HIDDEN: '1', CANWOW_PORT: '47993' } }), p = await a.firstWindow(); p.on('console', m => m.type() === 'error' && console.log('console:', m.text().slice(0, 300))); await p.getByRole('button', { name: 'New design' }).waitFor(); return [a, p] }
 let [a, p] = await open()
 await p.getByRole('button', { name: 'New design' }).click(); await p.getByRole('button', { name: 'Square post' }).click(); await p.locator('.insp').waitFor()

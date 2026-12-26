@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, net, shell, session } = require('electron')
+const { app, BrowserWindow, Menu, protocol, net, shell, session } = require('electron')
 const path = require('path'), { pathToFileURL } = require('url')
 // A real origin (not file://) gives the page secure-context features: video encoding, GPU, storage.
 protocol.registerSchemesAsPrivileged([{ scheme: 'canwow', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
@@ -13,6 +13,8 @@ function open() {
 if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { if (w.isMinimized()) w.restore(); w.focus() } })
 app.whenReady().then(() => {
+  // The Mac menu bar is always visible, so it holds only what a person needs, not Electron's developer items.
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]))
   protocol.handle('canwow', r => {
     const f = path.normalize(path.join(root, decodeURIComponent(new URL(r.url).pathname)))
     return f.startsWith(root + path.sep) ? net.fetch(pathToFileURL(f).toString()) : new Response('', { status: 404 })

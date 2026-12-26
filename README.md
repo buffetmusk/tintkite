@@ -1,6 +1,6 @@
 # Canwow
 
-A free design studio for Windows and iPhone/iPad. Everything runs and saves on the device. No account, watermark or paid tier.
+A free design studio for Windows, Mac and Android. Everything runs and saves on the device. No account, watermark or paid tier.
 
 ```bash
 git clone https://github.com/buffetmusk/canwow && cd canwow
@@ -11,7 +11,8 @@ npm test             # unit tests
 npm run build && npm run e2e && node e2e/ai.mjs   # drives the real app
 node e2e/desktop.mjs # photo search, background removal, restart (needs internet)
 npm run dist:win     # Windows installer, in release/
-npm run ios:sync     # then npm run ios:open (needs Xcode)
+npm run dist:mac     # Mac installers, in release/
+npm run android:sync # then npm run android:open (needs Android Studio)
 ```
 
 ## Design with AI
@@ -22,7 +23,7 @@ npm run ios:sync     # then npm run ios:open (needs Xcode)
 Locked items cannot be changed by AI, and "Undo all" restores the design as it was before the AI started.
 
 ## Where things are
-`src/lib/engine.ts` canvas, history, motion · `src/lib/ai.ts` AI design tools · `src/lib/templates*.ts` layouts · `src/lib/export.ts` exports · `electron/` desktop shell · `ios/` iOS project
+`src/lib/engine.ts` canvas, history, motion · `src/lib/ai.ts` AI design tools · `src/lib/templates*.ts` layouts · `src/lib/export.ts` exports · `electron/` desktop shell · `android/` Android project
 
 Canwow is an independent project. It is not affiliated with or endorsed by Canva, Anthropic, OpenAI or Google.
 

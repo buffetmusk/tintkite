@@ -2,7 +2,7 @@
   "name": "canwow",
   "productName": "Canwow",
   "version": "0.1.0",
-  "description": "Free, offline design studio for Windows and iOS",
+  "description": "Free, offline design studio for Windows, Mac and Android",
   "author": "Canwow",
   "license": "MIT",
   "type": "module",
@@ -14,8 +14,9 @@
     "e2e": "node e2e/run.mjs",
     "desktop": "vite build && electron .",
     "dist:win": "vite build && electron-builder --win nsis --x64 --publish never",
-    "ios:sync": "vite build && cap sync ios",
-    "ios:open": "cap open ios",
+    "dist:mac": "vite build && electron-builder --mac dmg --arm64 --x64 --publish never",
+    "android:sync": "vite build && cap sync android",
+    "android:open": "cap open android",
     "licenses": "node scripts/notices.mjs"
   },
   "devDependencies": {
@@ -33,9 +34,10 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
-    "@capacitor/ios": "^9.2.1",
     "@capacitor/share": "^9.0.3",
     "@fontsource-variable/archivo": "^6.0.0",
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",

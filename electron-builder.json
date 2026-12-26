@@ -32,5 +32,15 @@
   "electronLanguages": [
     "en-US",
     "en-GB"
-  ]
+  ],
+  "mac": {
+    "target": [
+      "dmg"
+    ],
+    "icon": "build/icon-mac.png",
+    "category": "public.app-category.graphics-design",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "artifactName": "Canwow-${version}-${arch}.${ext}"
+  }
 }

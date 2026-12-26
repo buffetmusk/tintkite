@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tintkite: free design and video app for Mac, Windows and Android</title>
-<meta name="description" content="Make posters, posts, decks and videos on your own device. Tintkite is free, open source, works offline and needs no account.">
+<title>Tintkite: free design and video app for Mac and Windows</title>
+<meta name="description" content="Make posters, posts, decks and videos on your own computer. Tintkite is free, open source, works offline and needs no account.">
 <link rel="canonical" href="https://buffetmusk.github.io/tintkite/"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#FFF4E3">
 <meta property="og:type" content="website"><meta property="og:title" content="Tintkite: design anything, free"><meta property="og:description" content="Posters, posts, decks and videos. Works offline, no account."><meta property="og:url" content="https://buffetmusk.github.io/tintkite/"><meta property="og:image" content="https://buffetmusk.github.io/tintkite/share.png"><meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Tintkite","applicationCategory":"DesignApplication","operatingSystem":"macOS 13+, Windows 10+, Android 8+","url":"https://buffetmusk.github.io/tintkite/","license":"https://github.com/buffetmusk/tintkite/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Tintkite","applicationCategory":"DesignApplication","operatingSystem":"macOS 13+, Windows 10+","url":"https://buffetmusk.github.io/tintkite/","license":"https://github.com/buffetmusk/tintkite/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <style>
 @font-face{font-family:Bricolage;src:url(bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
 @font-face{font-family:Inter;src:url(inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
@@ -36,7 +36,7 @@ footer{display:flex;gap:24px;flex-wrap:wrap;padding-block:24px 40px;font-size:15
 <h1>Design anything, free.</h1>
 <p>Posters, posts, decks and videos. Works offline, no account.</p>
 <a class="get" id="get" href="#all">Download</a>
-<p class="all" id="all"><a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac.dmg">Mac</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac-Intel.dmg">Mac with Intel</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Windows.exe">Windows</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Android.apk">Android</a></p>
+<p class="all" id="all"><a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac.dmg">Mac</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac-Intel.dmg">Mac with Intel</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Windows.exe">Windows</a> · Android soon</p>
 </section>
 <img class="shot" src="app.webp" width="2000" height="1250" alt="A market poster open in Tintkite, with the tools below it" fetchpriority="high">
 <section class="points">
@@ -45,22 +45,20 @@ footer{display:flex;gap:24px;flex-wrap:wrap;padding-block:24px 40px;font-size:15
 <div><h2>Bring your own AI</h2><p>Claude, ChatGPT or Gemini, if you like.</p></div>
 </section>
 <section class="first" id="first">
-<div><h2>First time opening</h2><p>Tintkite is new, so your device will ask if you trust it.</p></div>
+<div><h2>First time opening</h2><p>Tintkite is new, so your computer will ask if you trust it.</p></div>
 <div>
 <details id="on-mac"><summary>Mac</summary><ol><li>Open the download and drag Tintkite to <b>Applications</b>.</li><li>Open Tintkite. When it is blocked, choose <b>Done</b>.</li><li>Go to <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and choose <b>Open Anyway</b>.</li></ol><p>Needs macOS 13 or later.</p></details>
 <details id="on-windows"><summary>Windows</summary><ol><li>Open the download.</li><li>If a blue box appears, choose <b>More info</b>, then <b>Run anyway</b>.</li></ol><p>Needs Windows 10 or later.</p></details>
-<details id="on-android"><summary>Android</summary><ol><li>Open the download.</li><li>If asked, choose <b>Settings</b> and allow apps from your browser.</li><li>Go back and choose <b>Install</b>.</li></ol><p>Needs Android 8 or later.</p></details>
 </div>
 </section>
 </main>
 <footer><span>Free under the MIT licence</span><a href="https://github.com/buffetmusk/tintkite/releases">All versions</a><a href="https://github.com/buffetmusk/tintkite/issues">Report a problem</a></footer>
 <script>
-/* One button that fits the visitor's device. An iPhone or iPad cannot run it, so there the button sends the link on. */
+/* One button that fits the visitor's device. Phones cannot run it yet, so there the button sends the link on. */
 (function () {
   var ua = navigator.userAgent, get = document.getElementById('get'), links = document.querySelectorAll('#all a'), page = document.querySelector('link[rel=canonical]').href
-  var android = /Android/.test(ua), phone = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), mac = !phone && /Macintosh/.test(ua), win = /Windows/.test(ua)
-  if (android) { get.textContent = 'Download for Android'; get.href = links[3].href; document.getElementById('on-android').open = true }
-  else if (phone) {
+  var phone = /iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), mac = !phone && /Macintosh/.test(ua), win = /Windows/.test(ua)
+  if (phone) {
     get.textContent = 'Send to your computer'; get.href = 'mailto:?subject=' + encodeURIComponent('Tintkite for my computer') + '&body=' + encodeURIComponent(page)
     if (navigator.share) get.addEventListener('click', function (e) { e.preventDefault(); navigator.share({ title: 'Tintkite', url: page }).catch(function () {}) })
   } else if (mac) {

@@ -1,6 +1,6 @@
 # Tintkite
 
-**[Download for Mac, Windows and Android](https://buffetmusk.github.io/tintkite/)**
+**[Download for Mac and Windows](https://buffetmusk.github.io/tintkite/)**
 
 A free design studio for Windows, Mac and Android. Everything runs and saves on the device. No account, watermark or paid tier.
 

@@ -46,8 +46,7 @@ jobs:
       - name: Signing key
         env: { KEY: '${{ secrets.ANDROID_KEYSTORE }}' }
         run: |
-          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/key.jks"; echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then echo "A release needs the signing key"; exit 1; fi
+          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/key.jks"; echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"; fi
       - run: ./gradlew assembleRelease --no-daemon
         working-directory: android
         env: { ANDROID_KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
@@ -66,14 +65,14 @@ jobs:
         with: { name: Tintkite-Android, path: android/app/build/outputs/apk/release/*.apk, if-no-files-found: error }
   release:
     if: github.ref_type == 'tag'
-    needs: [mac, windows, android]
+    needs: [mac, windows]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { pattern: 'Tintkite-*', merge-multiple: true, path: in }
+        with: { pattern: 'Tintkite-[MW]*', merge-multiple: true, path: in }
       # The names never change, so the website's links always reach the newest version.
       - run: |
-          mkdir out; mv in/*arm64.dmg out/Tintkite-Mac.dmg; mv in/*x64.dmg out/Tintkite-Mac-Intel.dmg; mv in/*.exe out/Tintkite-Windows.exe; mv in/*.apk out/Tintkite-Android.apk
+          mkdir out; mv in/*arm64.dmg out/Tintkite-Mac.dmg; mv in/*x64.dmg out/Tintkite-Mac-Intel.dmg; mv in/*.exe out/Tintkite-Windows.exe
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * -R "$GITHUB_REPOSITORY" --title "Tintkite ${GITHUB_REF_NAME#v}" --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

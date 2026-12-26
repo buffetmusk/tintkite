@@ -36,10 +36,13 @@ async function openSvg(f: File) {
   const k = Math.min(8000 / Math.max(W, H), Math.max(1, 1000 / Math.max(W, H))); g.set({ left: g.left * k, top: g.top * k, scaleX: g.scaleX * k, scaleY: g.scaleY * k })
   return finish(title(f), Math.round(W * k), Math.round(H * k), 96, [newPage({ objects: [plain(g, { name: 'Graphic' })], background: '#ffffff' })])
 }
-async function openPdf(f: File, tick: (s: string) => void) {
+async function loadPdf(f: File) {
   const lib = await import('pdfjs-dist'), base = new URL('./pdf/', document.baseURI).href
   lib.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-  const task = lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/' })
+  return lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/' })
+}
+async function openPdf(f: File, tick: (s: string) => void) {
+  const task = await loadPdf(f)
   try {
     const pdf = await task.promise.catch((e: any) => { throw new Error(e?.name === 'PasswordException' ? 'This PDF has a password. Save a copy without one first.' : 'This PDF could not be read.') })
     if (pdf.numPages > MAX_PAGES) throw new Error(`This PDF has ${pdf.numPages} pages. Canwow opens up to ${MAX_PAGES}.`)
@@ -53,5 +56,17 @@ async function openPdf(f: File, tick: (s: string) => void) {
       pages.push(newPage({ objects: [plain(im, { locked: true })], background: '#ffffff' })); p.cleanup()
     }
     return finish(title(f), W, H, 72 * k, pages)
+  } finally { await task.destroy() }
+}
+/** The words of a PDF and pictures of its first pages, for the assistant. */
+export async function readPdf(f: File, show: number) {
+  const task = await loadPdf(f)
+  try {
+    const d = await task.promise.catch((e: any) => { throw new Error(e?.name === 'PasswordException' ? `${f.name} has a password.` : `${f.name} could not be read.`) }), text: string[] = [], pages: Blob[] = []
+    for (let i = 1; i <= Math.min(d.numPages, 40); i++) {
+      const p = await d.getPage(i); text.push((await p.getTextContent()).items.map((x: any) => (x.str ?? '') + (x.hasEOL ? '\n' : ' ')).join(''))
+      if (i <= show) { const v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 1400 / Math.max(v0.width, v0.height) }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height); await p.render({ canvas: c, viewport: v }).promise; pages.push(await new Promise<Blob>(r => c.toBlob(b => r(b!), 'image/png'))) } p.cleanup()
+    }
+    return { text: text.join('\n\n').trim(), pages, total: d.numPages }
   } finally { await task.destroy() }
 }

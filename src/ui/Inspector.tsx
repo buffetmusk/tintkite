@@ -7,6 +7,8 @@ import { cutout } from '../lib/cutout'
 import { getAsset, dehydrate } from '../lib/db'
 import { custom, FONTS, label } from '../lib/fonts'
 import { filmstrip, MAX_SECONDS } from '../lib/video'
+import { lasts, lines } from '../lib/cuts'
+import { listen } from '../lib/video'
 import type { Clip } from '../lib/types'
 import { Btn, Color, Num, pick, Row, Seg, Slide, useApp } from './bits'
 const isGroup = (o: any): boolean => o instanceof Group
@@ -19,6 +21,7 @@ export function Inspector({ e, layersFirst, onResize }: { e: Engine; layersFirst
   return <div className="insp">
     <div className="bar"><Btn icon={Copy} label="Duplicate" onClick={() => e.duplicate()} /><Btn icon={o.locked ? Lock : Unlock} label={o.locked ? 'Unlock' : 'Lock'} on={!!o.locked} onClick={() => e.set({ locked: !o.locked })} />{many ? <Btn icon={GroupI} label="Group" onClick={() => e.group()} /> : isGroup(o) && !o.chart && !o.qr ? <Btn icon={Ungroup} label="Ungroup" onClick={() => e.ungroup()} /> : null}<Btn icon={Trash2} label="Delete" disabled={!!o.locked} onClick={() => e.remove()} /></div>
     {!many && isText(o) && <TextSet key={o.id} e={e} o={o} sw={sw} />}
+    {!many && o.caps && <CapSet key={'c' + o.id} e={e} o={o} />}
     {!many && isImage(o) && <PhotoSet key={o.id} e={e} o={o} />}
     {!many && o.chart && <ChartSet key={o.id} e={e} o={o} />}
     {!many && o.qr && <QrSet key={o.id} e={e} o={o} />}
@@ -64,12 +67,21 @@ function VideoSet({ e, o }: { e: Engine; o: any }) {
   const { toast } = useApp(), c = o.clip as Clip, [pics, setPics] = useState<string[]>([]), [[a, b], set] = useState([c.start, c.end]), max = c.length, pc = (t: number) => (100 * t) / max
   useEffect(() => set([c.start, c.end]), [c.start, c.end]); useEffect(() => () => e.stop(), [])
   useEffect(() => { let on = true; filmstrip(c, STRIP, (i, u) => on && setPics(p => { const n = [...p]; n[i] = u; return n }), () => on).catch(() => {}); return () => { on = false } }, [c.src])
+  const [busy, setBusy] = useState(''), work = async (n: string, f: () => Promise<void>) => { setBusy(n); try { await f() } catch (x: any) { toast(x?.message ?? 'That did not work.') } setBusy('') }
   const move = (x: number, y: number, t: number) => { set([x, y]); e.peek(o, t).catch(() => {}) }, done = () => { if (a !== c.start || b !== c.end) e.trim(o, a, b).catch(x => { console.error(x); toast('The video could not be trimmed.') }) }
   const end = { onPointerUp: done, onKeyUp: done, onBlur: done, type: 'range', min: 0, max, step: 0.05 }
-  return <section><div className="film" style={{ '--a': pc(a) + '%', '--b': pc(b) + '%' } as any}><div>{Array.from({ length: STRIP }, (_, i) => pics[i] ? <img key={i} src={pics[i]} alt="" /> : <i key={i} />)}</div>
+  return <section><div className="film" style={{ '--a': pc(a) + '%', '--b': pc(b) + '%' } as any}><div>{Array.from({ length: STRIP }, (_, i) => pics[i] ? <img key={i} src={pics[i]} alt="" /> : <i key={i} />)}{c.cuts?.map(([x, y]) => <b key={x} style={{ left: pc(x) + '%', width: pc(y - x) + '%' }} />)}</div>
     <input {...end} aria-label="Start" value={a} onChange={x => { const v = Math.max(Math.min(+x.target.value, b - 0.2), b - MAX_SECONDS, 0); move(v, b, v) }} /><input {...end} aria-label="End" value={b} onChange={x => { const v = Math.min(Math.max(+x.target.value, a + 0.2), a + MAX_SECONDS, max); move(a, v, Math.max(a, v - 0.05)) }} /></div>
-    <Row label={`${(b - a).toFixed(1)} seconds`}><button className="mini" onClick={() => e.playing ? e.stop() : e.play(o).catch(() => toast('This video could not be played.'))}>{e.playing ? 'Stop' : 'Play'}</button></Row>
-    {c.sound && <Slide label="Volume" min={0} max={100} value={Math.round(c.volume * 100)} onChange={v => e.setVolume(o, v / 100, false)} onDone={() => e.commit()} />}</section>
+    <Row label={`${lasts({ ...c, start: a, end: b }).toFixed(1)} sec`}><button className="mini" onClick={() => e.playing ? e.stop() : e.play(o).catch(() => toast('This video could not be played.'))}>{e.playing ? 'Stop' : 'Play'}</button></Row>
+    {c.sound && <Slide label="Volume" min={0} max={100} value={Math.round(c.volume * 100)} onChange={v => e.setVolume(o, v / 100, false)} onDone={() => e.commit()} />}
+    {(c.sound || c.cuts) && <Row label="Pauses"><button className="mini" disabled={!!busy} onClick={() => work('pauses', async () => { if (c.cuts) return void (await e.cutOut(o, [], { fresh: true })); const s = await e.cutPauses(o); toast(s > 0.05 ? `${s.toFixed(1)} seconds shorter` : 'No pauses found') })}>{c.cuts ? 'Restore cuts' : 'Cut'}</button></Row>}
+    {c.sound && !e.objects.some(x => x.caps?.src === c.src) && <Row label="Captions"><button className="mini" disabled={!!busy} onClick={() => work('Listening', async () => { const j = listen(c.src); j.hear.add(setBusy); try { await e.caption(o) } finally { j.hear.delete(setBusy) } })}>{busy && busy !== 'pauses' ? busy : 'Add'}</button></Row>}</section>
+}
+/** The wording of captions, line by line. Clearing a line removes it. */
+function CapSet({ e, o }: { e: Engine; o: any }) {
+  const film = e.clips().find(x => x.clip.src === o.caps.src); if (!film) return null
+  const list = lines(o.caps.words, film.clip), save = (l: { a: number; b: number }, t: string) => { const rest = o.caps.words.filter((w: any) => { const m = (w.a + w.b) / 2; return m < l.a || m >= l.b }); e.caption(film, [...rest, ...(t.trim() ? [{ a: l.a, b: l.b, t: t.trim().includes(' ') ? t.trim() : ' ' + t.trim() }] : [])].sort((x, y) => x.a - y.a)).catch(() => {}) }
+  return <section><div className="caps">{list.map((l, i) => <input key={l.a + l.t} aria-label={'Caption ' + (i + 1)} defaultValue={l.t} onBlur={x => { if (x.target.value !== l.t) save(l, x.target.value) }} onKeyDown={x => { x.stopPropagation(); if (x.key === 'Enter') x.currentTarget.blur() }} />)}</div></section>
 }
 function ChartSet({ e, o }: { e: Engine; o: any }) {
   const [v, set] = useState(o.chart.rows.map((r: any) => r.join(', ')).join('\n')), go = (x: any = {}) => { const rows = v.split('\n').filter((l: string) => l.trim()).map((l: string) => { const i = l.lastIndexOf(','); return [l.slice(0, i < 0 ? undefined : i).trim(), i < 0 ? 0 : parseFloat(l.slice(i + 1)) || 0] }); if (rows.length && JSON.stringify({ ...o.chart, rows, ...x }) !== JSON.stringify(o.chart)) e.chart({ ...o.chart, rows, ...x }, o) }

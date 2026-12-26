@@ -28,6 +28,6 @@ app.whenReady().then(() => {
     return f.startsWith(root + path.sep) ? net.fetch(pathToFileURL(f).toString()) : new Response('', { status: 404 })
   })
   session.defaultSession.setPermissionRequestHandler((_w, p, ok) => ok(['fullscreen', 'clipboard-sanitized-write', 'persistent-storage'].includes(p)))
-  ai.start(); files.push(...process.argv.slice(1).map(a => path.resolve(a)).filter(f => TYPES.test(f) && fs.existsSync(f))); open(); app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) open() })
+  ai.start(); require('./link.cjs').start(); files.push(...process.argv.slice(1).map(a => path.resolve(a)).filter(f => TYPES.test(f) && fs.existsSync(f))); open(); app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) open() })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

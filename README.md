@@ -17,17 +17,22 @@ npm run android:sync # then npm run android:open (needs Android Studio)
 ```
 
 ## Design with AI
-- **Claude and Gemini plans:** Canwow runs a local MCP server (`127.0.0.1:47615`, token protected). The person's own Claude Code or Gemini CLI connects to it. Neither company allows other apps to offer their login.
+Everything happens in Canwow's own chat. Attach pictures, files or links, and the AI can use them.
+- **Claude plan (desktop):** Canwow runs the person's own installed, unmodified Claude Code and gives it only Canwow's design tools. Signing in happens in Anthropic's own window. Anyone who distributes Canwow with this feature must accept [Anthropic's conditions](https://code.claude.com/docs/en/legal-and-compliance).
+- **Gemini plan:** Google does not allow this inside other apps, so use an API key. Gemini CLI and Claude Code can also connect from a terminal through a local MCP server (`127.0.0.1:47615`, token protected).
 - **ChatGPT plan:** Sign in with ChatGPT, which OpenAI opens to open-source and personal local apps. A paid or hosted version needs OpenAI's approval first.
 - **API key:** any of the three, on every device.
 
 Locked items cannot be changed by AI, and "Undo all" restores the design as it was before the AI started.
 
+## Video
+Add a clip to any page, trim it, cut the pauses, add captions and music, and export an MP4. Cuts never change the original. Speech is turned into words on the device. Exports use Mediabunny (MPL 2.0).
+
 ## Where things are
-`src/lib/engine.ts` canvas, history, motion · `src/lib/ai.ts` AI design tools · `src/lib/templates*.ts` layouts · `src/lib/export.ts` exports · `electron/` desktop shell · `android/` Android project
+`src/lib/engine.ts` canvas, history, motion · `src/lib/ai.ts` AI design tools · `src/lib/templates*.ts` layouts · `src/lib/video.ts` and `cuts.ts` video · `src/lib/attach.ts` files and links for the AI · `src/lib/export.ts` exports · `electron/` desktop shell · `android/` Android project
 
 Canwow is an independent project. It is not affiliated with or endorsed by Canva, Anthropic, OpenAI or Google.
 
-MIT. Built on Fabric.js (MIT). Icons: Lucide (ISC). Fonts: SIL OFL. Background removal: ormbg (Apache 2.0), downloaded on first use.
+MIT. Built on Fabric.js (MIT). Icons: Lucide (ISC). Fonts: SIL OFL. Background removal: ormbg (Apache 2.0). Speech: Whisper base (Apache 2.0). Both download on first use.
 
 Set `CANWOW_HIDDEN=1` to run desktop checks without showing a window.

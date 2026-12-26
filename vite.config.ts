@@ -6,5 +6,6 @@ const pdf = { name: 'pdf-parts', apply: 'build' as const, closeBundle() { for (c
 export default defineConfig({
   base: './', plugins: [react(), pdf],
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  worker: { format: 'es' },
   test: { include: ['test/**/*.test.ts'] },
 })

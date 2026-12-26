@@ -57,4 +57,5 @@ export async function sweep() {
 async function clear() {
   const d = await db, used = new Set([...assetIdsIn(JSON.stringify([await d.getAll('docs'), await d.getAll('versions')])), ...(await kv.get('brand', DEFAULT_BRAND)).logos])
   for (const k of await d.getAllKeys('assets')) if (!used.has(String(k))) await d.delete('assets', k)
+  for (const k of await d.getAllKeys('kv')) if (String(k).startsWith('said:') && !used.has(String(k).slice(5))) await d.delete('kv', k)
 }

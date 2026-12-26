@@ -3,9 +3,12 @@ export interface PageData { objects: Obj[]; background: any }
 export interface Page { id: string; json: string; seconds: number }
 export interface Doc { id: string; name: string; w: number; h: number; dpi: number; pages: Page[]; updated: number; thumb?: string; music?: Music }
 /** src and poster are asset:<id> when stored. Times are seconds in the original video; w and h are the frame size used. */
-export interface Clip { src: string; poster: string; w: number; h: number; length: number; start: number; end: number; volume: number; sound: boolean }
+export interface Clip { src: string; poster: string; w: number; h: number; length: number; start: number; end: number; volume: number; sound: boolean; cuts?: [number, number][] }
+/** Words and when they are heard, in seconds of the original video. */
+export interface Said { t: string; a: number; b: number }
+export interface Caps { src: string; words: Said[] }
 export interface Music { src: string; name: string; volume: number }
-export interface Brand { colors: string[]; heading: string; body: string; logos: string[] }
+export interface Brand { colors: string[]; heading: string; body: string; logos: string[]; rules?: string }
 export type ChartKind = 'bar' | 'line' | 'pie' | 'donut' | 'table'
 export interface ChartSpec { kind: ChartKind; rows: [string, number][]; colors: string[] }
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)

@@ -1,9 +1,10 @@
 import { ActiveSelection, Canvas, Circle, FabricImage, FabricObject, FabricText, Gradient, Group, IText, Path, PencilBrush, Point, Rect, Shadow, StaticCanvas, Textbox, config, filters, loadSVGFromString, util } from 'fabric'
-import type { Clip, Doc, Music, Obj, Page, PageData, ChartSpec } from './types'
+import { kept, lasts, lines, pauses, snap as quietest, tidy, toSource, type Span } from './cuts'
+import type { Caps, Clip, Said, Doc, Music, Obj, Page, PageData, ChartSpec } from './types'
 import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
-import { frames, importMusic, importVideo, isAudio, isVideo, Live, posterAt } from './video'
+import { frames, importMusic, importVideo, isAudio, isVideo, listen, Live, loudness, posterAt } from './video'
 import { refitPage, snap, type Box } from './layout'
 
 // Sizes are stored precisely, so a block that fills the page still reaches the edge after resizing.
@@ -13,7 +14,7 @@ config.configure({ textureSize: 4096, NUM_FRACTION_DIGITS: 8 })
 const cached = Rect.prototype.shouldCache
 Rect.prototype.shouldCache = function () { return this.needsItsOwnCache() || (!!this.stroke && this.strokeWidth > 0 && this.opacity < 1) ? cached.call(this) : (this.ownCaching = false) }
 FabricObject.ownDefaults.originX = 'left'; FabricObject.ownDefaults.originY = 'top'
-FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look', 'clip']
+FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look', 'clip', 'caps', 'editable']
 // While a video plays, the picture holds live frames. What gets saved is always its still.
 const srcOf = FabricImage.prototype.getSrc
 FabricImage.prototype.getSrc = function (this: any, filtered?: boolean) { return this.clip && !filtered && this._originalElement instanceof HTMLCanvasElement ? this.clip.poster : srcOf.call(this, filtered) }
@@ -228,8 +229,8 @@ export class Engine {
   async peek(o: FO, t: number) { this.cut++; const v = this.liveFor(o); this.pause(); await v.l.seek(t); if (this.live === v && v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } }
   private pause() { if (this.live) { cancelAnimationFrame(this.live.raf); this.live.raf = 0; this.live.l.el.pause() } }
   async play(o: FO) {
-    this.stop(); const v = this.liveFor(o), c: Clip = o.clip; v.raf = 1; this.emit(); try { await v.l.seek(c.start); await v.l.el.play() } catch (x) { if (this.live === v) this.stop(); throw x }
-    const tick = () => { if (this.live !== v || !v.raf) return; if (v.l.el.ended || v.l.el.currentTime >= c.end) return this.stop(); if (v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } v.raf = requestAnimationFrame(tick) }; tick()
+    this.stop(); const v = this.liveFor(o), c: Clip = o.clip; v.raf = 1; this.emit(); try { await v.l.seek(kept(c)[0][0]); await v.l.el.play() } catch (x) { if (this.live === v) this.stop(); throw x }
+    const tick = () => { if (this.live !== v || !v.raf) return; const now = v.l.el.currentTime, skip = c.cuts?.find(([a, b]) => now >= a && now < b - 0.02); if (v.l.el.ended || now >= kept(c).at(-1)![1]) return this.stop(); if (skip && !v.l.el.seeking) v.l.el.currentTime = skip[1]; if (v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } v.raf = requestAnimationFrame(tick) }; tick()
   }
   /** Back to the still picture. */
   stop() {
@@ -238,13 +239,30 @@ export class Engine {
   }
   private cut = 0
   /** Only the newest trim counts: reading its still takes a moment, and another drag may start meanwhile. */
-  async trim(o: FO, start: number, end: number) {
-    const c: Clip = o.clip, old = c.end - c.start, len = end - start, mine = ++this.cut; let next = { ...c, start, end }
-    if (start !== c.start) { const b = await posterAt(c, start); if (b) next = { ...next, poster: await assetUrl(await putAsset(b)) } }
+  trim(o: FO, start: number, end: number) { const c: Clip = o.clip, next = { ...c, start, end }; return this.reclip(o, lasts(next) < 0.2 ? { ...next, cuts: undefined } : next) }
+  private async reclip(o: FO, next: Clip) {
+    const c: Clip = o.clip, old = lasts(c), len = lasts(next), at = kept(next)[0][0], mine = ++this.cut
+    if (at !== kept(c)[0][0]) { const b = await posterAt(c, at); if (b) next = { ...next, poster: await assetUrl(await putAsset(b)) } }
     const pic = await still(next.poster); if (mine !== this.cut || !this.objects.includes(o)) return
     // A page as long as its video stays that way.
-    this.doc.pages = this.doc.pages.map((p, i) => i === this.page && Math.abs(p.seconds - old) < 0.06 ? { ...p, seconds: Math.max(len, ...this.clips().filter(x => x !== o).map(x => x.clip.end - x.clip.start)) } : p)
+    this.doc.pages = this.doc.pages.map((p, i) => i === this.page && Math.abs(p.seconds - old) < 0.06 ? { ...p, seconds: Math.max(len, ...this.clips().filter(x => x !== o).map(x => lasts(x.clip))) } : p)
     o.set({ clip: { ...next, volume: o.clip.volume } } as any); if (this.live?.o === o) this.stop(); setFrame(o, pic); this.commit()
+  }
+  /** Leave stretches of the video out. Times are seconds of the original. `exact` keeps them as given. */
+  async cutOut(o: FO, spans: Span[], { fresh = false, exact = false } = {}) {
+    const c: Clip = o.clip, l = c.sound && !exact && spans.length ? await loudness(c.src) : null
+    const cuts = tidy([...(fresh ? [] : c.cuts ?? []), ...spans.map(([a, b]) => (l ? [a <= 0 ? 0 : quietest(l, a), b >= c.length ? b : quietest(l, b)] : [a, b]) as Span)], c.length), next = { ...c, cuts: cuts.length ? cuts : undefined }
+    if (lasts(next) < 0.2) throw new Error('That would cut the whole video'); await this.reclip(o, next)
+  }
+  /** Take out every pause. Says how much time that saved. */
+  async cutPauses(o: FO) { const c: Clip = o.clip, was = lasts(c), found = pauses(await loudness(c.src)).filter(([a, b]) => b > c.start && a < c.end); if (found.length) await this.cutOut(o, found, { exact: true }); return was - lasts(o.clip) }
+  /** Captions follow the video: cut a sentence and its caption goes too. */
+  async caption(o: FO, words?: Said[]) {
+    const c: Clip = o.clip, said = words ?? (await listen(c.src).done); if (!said.length) throw new Error('No words were heard in this video.'); const caps: Caps = { src: c.src, words: said }, first = lines(said, c)[0]?.t ?? said[0].t.trim(), old = this.objects.find(x => x.caps?.src === c.src)
+    if (!this.objects.includes(o)) throw new Error('Open the page with the video first.')
+    if (old) { old.set({ caps, text: first } as any); old.initDimensions(); this.commit(); return old }
+    const { w, h } = this.doc, t = await this.addText(first, 1, { fontFamily: 'Inter Variable', fontWeight: 700, fontSize: Math.round(Math.min(w, h) * 0.058), fill: '#ffffff', textBackgroundColor: 'rgba(0,0,0,0.65)', textAlign: 'center', width: w * 0.84 })
+    t!.set({ name: 'Captions', caps, editable: false } as any); t!.setPositionByOrigin(new Point(w / 2, h * 0.86), 'center', 'center'); t!.setCoords(); this.commit(); return t
   }
   setVolume(o: FO, volume: number, done = true) { o.set({ clip: { ...o.clip, volume } } as any); if (this.live?.o === o) this.live.l.el.volume = volume; done ? this.commit() : this.emit() }
   /** Swap the picture and keep the frame: same place, size, crop shape and effects. */
@@ -381,9 +399,11 @@ export const ANIMS = ['none', 'fade', 'rise', 'slide', 'pop', 'spin']
 export async function motionPlayer(p: Page, w: number, h: number, scale: number, times?: number[]) {
   const c = await buildStatic(p, w, h, scale); let k = 0
   const all = (g: any): FO[] => g.getObjects().flatMap((o: any) => o instanceof Group ? all(o) : [o]), films = await Promise.all(all(c).filter(o => o.clip).map(async o => ({ o, live: times ? null : new Live(o.clip), read: times ? await frames(o.clip, times) : null })))
-  const items = c.getObjects().filter((o: any) => o.anim && o.anim !== 'none').map((o: any) => ({ o, delay: 0.1 + k++ * 0.12, c: o.getCenterPoint(), sx: o.scaleX, sy: o.scaleY, op: o.opacity, an: o.angle }))
+  const texts = all(c).filter(o => o.caps).flatMap(o => { const f = films.find(x => x.o.clip.src === o.caps.src); return f ? [{ o, q: o.getRelativeCenterPoint(), clip: f.o.clip as Clip }] : [] })
+  const items = c.getObjects().filter((o: any) => !o.caps && o.anim && o.anim !== 'none').map((o: any) => ({ o, delay: 0.1 + k++ * 0.12, c: o.getCenterPoint(), sx: o.scaleX, sy: o.scaleY, op: o.opacity, an: o.angle }))
   return { canvas: c, async close() { for (const f of films) { f.live?.close(); await f.read?.close() } await c.dispose() }, async draw(t: number) {
     for (const f of films) if (f.live) { f.live.sync(t); if (f.live.paint()) setFrame(f.o, f.live.canvas) } else { const el = await f.read!.next(); if (el) setFrame(f.o, el) }
+    for (const { o, q, clip } of texts) { const at = toSource(clip, t), line = t < lasts(clip) && lines(o.caps.words, clip).find(l => at >= l.a && at < l.b); o.visible = !!line; if (line && line.t !== o.text) { o.set({ text: line.t }); o.initDimensions(); o.setPositionByOrigin(q, 'center', 'center') } }
     for (const { o, delay, c: q, sx, sy, op, an } of items) {
       const x = Math.min(1, Math.max(0, (t - delay) / 0.7)), e = 1 - (1 - x) ** 3, z = o.anim === 'pop' ? Math.max(0.001, x < 1 ? 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2 : 1) : 1
       o.set({ opacity: op * Math.min(1, x * 2), scaleX: sx * z, scaleY: sy * z, angle: an + (o.anim === 'spin' ? (e - 1) * 90 : 0) })

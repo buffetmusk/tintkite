@@ -1,8 +1,10 @@
 /* The two official ways in:
    1. MCP. The person's own Claude, ChatGPT/Codex or Gemini app connects to this local server and works on its own plan.
    2. Sign in with ChatGPT, OpenAI's programme that lets open-source and personal local apps use the person's plan.
+   3. Claude Code, if the person has it: Canwow runs it for them so the chat stays in the app (claude.cjs).
    Canwow never asks for, sees or reuses a Claude or Google login: neither company allows that. */
 const { app, ipcMain, safeStorage, shell } = require('electron')
+const claude = require('./claude.cjs')
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto')
 const PORT = Number(process.env.CANWOW_PORT) || 47615, AUTH = process.env.CANWOW_AUTH_URL || 'https://auth.openai.com', API = process.env.CANWOW_API_URL || 'https://api.openai.com/v1', RESOURCE = 'https://api.openai.com/v1'
 let store = {}, win = null, tools = [], client = '', failed = ''
@@ -86,7 +88,8 @@ exports.start = () => {
   // Only Canwow's own page may use these channels.
   const mine = e => e.senderFrame?.url?.startsWith('canwow://app/'), on = (n, f) => ipcMain.handle(n, (e, ...a) => { if (!mine(e)) throw new Error('Not allowed'); return f(...a) })
   ipcMain.on('ai:tools', (e, t) => { if (mine(e)) tools = t }); ipcMain.on('ai:result', (e, id, r) => { if (mine(e)) waiting.get(id)?.(r) })
-  on('ai:info', () => ({ url: `http://127.0.0.1:${PORT}/mcp`, token: store.token, error: failed, client, chatgpt: store.chatgpt?.name ?? '' })); on('ai:signin', signIn); on('ai:signout', signOut)
+  on('ai:info', () => ({ url: `http://127.0.0.1:${PORT}/mcp`, token: store.token, error: failed, client, chatgpt: store.chatgpt?.name ?? '' })); on('ai:signin', signIn); on('ai:signout', signOut); on('ai:claude', claude.state); on('ai:claude-signin', claude.signIn); on('ai:claude-stop', claude.stop)
+  on('ai:claude-send', q => claude.send({ content: q.content, session: q.session, guide: String(tools.guide) }, `http://127.0.0.1:${PORT}/mcp`, store.token))
   on('ai:respond', b => respond(b).catch(e => ({ error: e.message }))); on('ai:getkey', p => store.keys?.[p] ?? ''); on('ai:setkey', (p, k) => { store.keys = { ...store.keys, [p]: k || undefined }; save() })
 }
 exports.attach = w => { win = w }

@@ -14,7 +14,7 @@ export const dropDoc = async (id: string) => { const d = await db; await d.delet
 export interface Version { id: string; doc: string; at: number; data: Doc }
 export const versions = async (doc: string): Promise<Version[]> => (await (await db).getAllFromIndex('versions', 'doc', doc)).sort((a, b) => b.at - a.at)
 export async function addVersion(data: Doc) {
-  const all = await versions(data.id), sig = (d: Doc) => d.w + 'x' + d.h + d.pages.map(p => p.json).join()
+  const all = await versions(data.id), sig = (d: Doc) => d.w + 'x' + d.h + d.pages.map(p => p.json).join() + JSON.stringify(d.music ?? null)
   if (all[0] && sig(all[0].data) === sig(data)) return
   const d = await db; await d.put('versions', { id: uid(), doc: data.id, at: Date.now(), data })
   for (const v of all.slice(29)) await d.delete('versions', v.id)
@@ -46,4 +46,15 @@ export async function shrink(b: Blob, max = 3600): Promise<Blob> {
   const c = document.createElement('canvas'); c.width = im.width * Math.min(1, k); c.height = im.height * Math.min(1, k)
   c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height)
   return new Promise(r => c.toBlob(x => r(x!), b.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92))
+}
+/** Pictures and videos no design uses any more are cleared when the app starts, before anything is open. */
+export async function sweep() {
+  // Another open window may still hold pictures it can undo back to, so only clear when this is the only one.
+  if (!navigator.locks) return
+  await navigator.locks.request('canwow', { ifAvailable: true }, l => (l ? clear() : undefined))
+  navigator.locks.request('canwow', { mode: 'shared' }, () => new Promise(() => {}))
+}
+async function clear() {
+  const d = await db, used = new Set([...assetIdsIn(JSON.stringify([await d.getAll('docs'), await d.getAll('versions')])), ...(await kv.get('brand', DEFAULT_BRAND)).logos])
+  for (const k of await d.getAllKeys('assets')) if (!used.has(String(k))) await d.delete('assets', k)
 }

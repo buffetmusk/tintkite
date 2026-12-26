@@ -6,6 +6,8 @@ import { colorsOf } from '../lib/layout'
 import { cutout } from '../lib/cutout'
 import { getAsset, dehydrate } from '../lib/db'
 import { custom, FONTS, label } from '../lib/fonts'
+import { filmstrip, MAX_SECONDS } from '../lib/video'
+import type { Clip } from '../lib/types'
 import { Btn, Color, Num, pick, Row, Seg, Slide, useApp } from './bits'
 const isGroup = (o: any): boolean => o instanceof Group
 const LOOKS: [string, any][] = [['None', {}], ['Daylight', { brightness: 0.06, contrast: 0.08, saturation: 0.18 }], ['Dusk', { tint: '#5A2A5E', contrast: 0.1 }], ['Film', { contrast: -0.12, saturation: -0.2, noise: 45 }], ['Silver', { grey: true, contrast: 0.18 }], ['Attic', { sepia: true, contrast: -0.05 }], ['Vivid', { saturation: 0.5, contrast: 0.14 }]]
@@ -30,9 +32,10 @@ export function Inspector({ e, layersFirst, onResize }: { e: Engine; layersFirst
   </div>
 }
 function PageSet({ e, sw, onResize }: { e: Engine; sw: string[]; onResize: () => void }) {
-  const { brand } = useApp(), page = e.doc.pages[e.page]
+  const { brand, toast } = useApp(), page = e.doc.pages[e.page], m = e.doc.music
   return <><section><Row label="Size"><button className="mini" title="Resize design" onClick={onResize}>{e.doc.w} × {e.doc.h}</button></Row><Color label="Background" value={e.canvas?.backgroundColor} swatches={sw} onChange={c => e.background(c, false)} onDone={() => e.commit()} /><Row label="Gradient"><button className="mini" onClick={() => e.gradient(brand.colors[1], brand.colors[2] ?? '#fff')}>Blend</button></Row></section>
-    <section><Row label="Seconds"><Num label="Seconds on screen" value={page.seconds} min={0.5} onSet={n => e.setSeconds(Math.min(60, n))} /></Row><Row label="Motion"><button className="mini" onClick={() => { e.objects.forEach(o => { if (o.getScaledWidth() < e.doc.w * 0.98 || o.getScaledHeight() < e.doc.h * 0.98) o.set({ anim: 'rise' }) }); e.commit() }}>Animate page</button></Row></section></>
+    <section><Row label="Seconds"><Num label="Seconds on screen" value={Math.round(page.seconds * 10) / 10} min={0.5} onSet={n => e.setSeconds(Math.min(MAX_SECONDS, n))} /></Row><Row label="Motion"><button className="mini" onClick={() => { e.objects.forEach(o => { if (o.getScaledWidth() < e.doc.w * 0.98 || o.getScaledHeight() < e.doc.h * 0.98) o.set({ anim: 'rise' }) }); e.commit() }}>Animate page</button></Row></section>
+    <section>{m ? <><Slide label="Music" min={0} max={100} value={Math.round(m.volume * 100)} onChange={v => e.setMusic({ ...m, volume: v / 100 }, false)} onDone={() => e.setMusic(e.doc.music)} /><Row label={m.name}><button className="mini" onClick={() => e.setMusic()}>Remove</button></Row></> : <Row label="Music"><button className="mini" onClick={async () => { const [f] = await pick('audio/*,.mp3,.m4a,.wav,.ogg,.flac'); if (f) e.addMusic(f).catch(x => toast(x?.message ?? 'This sound file could not be read.')) }}>Add</button></Row>}</section></>
 }
 function TextSet({ e, o, sw }: { e: Engine; o: any; sw: string[] }) {
   const done = () => e.commit(), bold = Number(o.fontWeight) >= 600 || o.fontWeight === 'bold', size = Math.round(o.fontSize * o.scaleY)
@@ -50,11 +53,23 @@ function PhotoSet({ e, o }: { e: Engine; o: any }) {
     // The person may have changed page or undone something meanwhile, so find the live picture again.
     await e.goto(home); await e.replaceImage(e.objects.find(x => x.id === o.id) as any, done, true); toast('Background removed') } catch (x: any) { console.error(x); toast(navigator.onLine ? 'The background could not be removed.' : 'The first cut-out needs the internet.') } setBusy(false) }
   const S = (k: string, l: string, min: number, max: number, step = 0.02) => <Slide label={l} min={min} max={max} step={step} value={t[k] ?? 0} onChange={v => e.filter(o, { ...t, [k]: v }, false)} onDone={done} />
-  return <><section><button className="big" disabled={busy} onClick={cut}>{busy ? 'Working' : 'Remove background'}</button><button className="text" onClick={async () => { const [f] = await pick('image/*'); if (f) e.replaceImage(o, f).catch(() => toast('That file could not be opened.')) }}>Swap picture</button></section>
+  return <>{o.clip ? <VideoSet e={e} o={o} /> : <section><button className="big" disabled={busy} onClick={cut}>{busy ? 'Working' : 'Remove background'}</button><button className="text" onClick={async () => { const [f] = await pick('image/*'); if (f) e.replaceImage(o, f).catch(() => toast('That file could not be opened.')) }}>Swap picture</button></section>}
     <section><label className="row"><span>Crop</span><select value={String(c.ratio)} onChange={x => e.crop(o, x.target.value === 'null' ? null : +x.target.value, c.zoom, c.px, c.py)}>{[['Original', null], ['Square', 1], ['4 : 5', 0.8], ['9 : 16', 0.5625], ['3 : 2', 1.5], ['16 : 9', 1.7778]].map(([l, r]) => <option key={String(l)} value={String(r)}>{l}</option>)}</select></label>
       <Slide label="Zoom" min={1} max={4} step={0.05} value={c.zoom} onChange={v => e.crop(o, c.ratio, v, c.px, c.py, false)} onDone={done} />{(c.zoom > 1 || c.ratio) && <><Slide label="Across" min={0} max={1} step={0.01} value={c.px} onChange={v => e.crop(o, c.ratio, c.zoom, v, c.py, false)} onDone={done} /><Slide label="Down" min={0} max={1} step={0.01} value={c.py} onChange={v => e.crop(o, c.ratio, c.zoom, c.px, v, false)} onDone={done} /></>}
-      <label className="row"><span>Frame</span><select value={o.look?.mask ?? 'none'} onChange={x => e.mask(o, x.target.value)}>{['none', 'rounded', 'circle', 'arch'].map(k => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>{e.doc.pages.length === 1 && (Math.abs(o.getBoundingRect().width - e.doc.w) > 1 || Math.abs(o.getBoundingRect().height - e.doc.h) > 1) && <button className="mini" onClick={() => e.fitPage()}>Fit page to picture</button>}</section>
+      <label className="row"><span>Frame</span><select value={o.look?.mask ?? 'none'} onChange={x => e.mask(o, x.target.value)}>{['none', 'rounded', 'circle', 'arch'].map(k => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>{e.doc.pages.length === 1 && (Math.abs(o.getBoundingRect().width - e.doc.w) > 1 || Math.abs(o.getBoundingRect().height - e.doc.h) > 1) && <button className="mini" onClick={() => e.fitPage()}>Fit page to {o.clip ? 'video' : 'picture'}</button>}</section>
     <section><label className="row"><span>Look</span><select value={LOOKS.find(l => JSON.stringify(l[1]) === JSON.stringify(t))?.[0] ?? 'Custom'} onChange={x => e.filter(o, LOOKS.find(l => l[0] === x.target.value)?.[1] ?? t)}>{LOOKS.map(l => <option key={l[0]}>{l[0]}</option>)}<option disabled>Custom</option></select></label><details><summary>Adjust</summary>{S('brightness', 'Light', -0.6, 0.6)}{S('contrast', 'Contrast', -0.6, 0.6)}{S('saturation', 'Colour', -1, 1)}{S('hue', 'Hue', -1, 1)}{S('blur', 'Blur', 0, 1)}{S('noise', 'Grain', 0, 200, 5)}{S('pixelate', 'Pixels', 0, 60, 2)}</details></section></>
+}
+const STRIP = 7
+function VideoSet({ e, o }: { e: Engine; o: any }) {
+  const { toast } = useApp(), c = o.clip as Clip, [pics, setPics] = useState<string[]>([]), [[a, b], set] = useState([c.start, c.end]), max = c.length, pc = (t: number) => (100 * t) / max
+  useEffect(() => set([c.start, c.end]), [c.start, c.end]); useEffect(() => () => e.stop(), [])
+  useEffect(() => { let on = true; filmstrip(c, STRIP, (i, u) => on && setPics(p => { const n = [...p]; n[i] = u; return n }), () => on).catch(() => {}); return () => { on = false } }, [c.src])
+  const move = (x: number, y: number, t: number) => { set([x, y]); e.peek(o, t).catch(() => {}) }, done = () => { if (a !== c.start || b !== c.end) e.trim(o, a, b).catch(x => { console.error(x); toast('The video could not be trimmed.') }) }
+  const end = { onPointerUp: done, onKeyUp: done, onBlur: done, type: 'range', min: 0, max, step: 0.05 }
+  return <section><div className="film" style={{ '--a': pc(a) + '%', '--b': pc(b) + '%' } as any}><div>{Array.from({ length: STRIP }, (_, i) => pics[i] ? <img key={i} src={pics[i]} alt="" /> : <i key={i} />)}</div>
+    <input {...end} aria-label="Start" value={a} onChange={x => { const v = Math.max(Math.min(+x.target.value, b - 0.2), b - MAX_SECONDS, 0); move(v, b, v) }} /><input {...end} aria-label="End" value={b} onChange={x => { const v = Math.min(Math.max(+x.target.value, a + 0.2), a + MAX_SECONDS, max); move(a, v, Math.max(a, v - 0.05)) }} /></div>
+    <Row label={`${(b - a).toFixed(1)} seconds`}><button className="mini" onClick={() => e.playing ? e.stop() : e.play(o).catch(() => toast('This video could not be played.'))}>{e.playing ? 'Stop' : 'Play'}</button></Row>
+    {c.sound && <Slide label="Volume" min={0} max={100} value={Math.round(c.volume * 100)} onChange={v => e.setVolume(o, v / 100, false)} onDone={() => e.commit()} />}</section>
 }
 function ChartSet({ e, o }: { e: Engine; o: any }) {
   const [v, set] = useState(o.chart.rows.map((r: any) => r.join(', ')).join('\n')), go = (x: any = {}) => { const rows = v.split('\n').filter((l: string) => l.trim()).map((l: string) => { const i = l.lastIndexOf(','); return [l.slice(0, i < 0 ? undefined : i).trim(), i < 0 ? 0 : parseFloat(l.slice(i + 1)) || 0] }); if (rows.length && JSON.stringify({ ...o.chart, rows, ...x }) !== JSON.stringify(o.chart)) e.chart({ ...o.chart, rows, ...x }, o) }

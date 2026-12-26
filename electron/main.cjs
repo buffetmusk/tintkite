@@ -5,7 +5,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'canwow', privileges: { standard
 const ai = require('./ai.cjs')
 const root = path.join(__dirname, '..', 'dist')
 /* Files the person opened with Canwow from Finder or File Explorer. The page asks for them when it is ready. */
-const TYPES = /\.(canwow|daub|pdf|svg|png|jpe?g|webp|gif|avif|bmp)$/i; let files = []
+const TYPES = /\.(canwow|daub|pdf|svg|png|jpe?g|webp|gif|avif|bmp|mp4|mov|webm|mkv|m4v)$/i; let files = []
 const add = list => { files.push(...list.filter(f => TYPES.test(f) && fs.existsSync(f))); const w = BrowserWindow.getAllWindows()[0]; if (!files.length) return; if (w) { w.webContents.send('files:new'); if (!process.env.CANWOW_HIDDEN) { if (w.isMinimized()) w.restore(); w.focus() } } else if (app.isReady()) open() }
 app.on('open-file', (e, f) => { e.preventDefault(); add([f]) })
 ipcMain.handle('files:take', async e => {

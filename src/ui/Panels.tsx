@@ -5,6 +5,7 @@ import { colorsOf, paletteMap, parseCsv, refitPage, swapColors } from '../lib/la
 import { addFont, custom, FONTS, label } from '../lib/fonts'
 import { assetUrl, putAsset, shrink } from '../lib/db'
 import type { ChartKind } from '../lib/types'
+import { isVideo } from '../lib/video'
 import { TemplateThumb } from './App'
 import { pick, Seg, Slide, useApp } from './bits'
 type P = { e: Engine; close: () => void }
@@ -31,7 +32,7 @@ export function Photos({ e, close }: P) {
   const { toast } = useApp(), [q, setQ] = useState(''), [res, setRes] = useState<any[] | null>(null), [busy, setBusy] = useState(false)
   const search = async () => { if (!q.trim()) return setRes(null); setBusy(true); try { const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&license=cc0,pdm&page_size=20&mature=false`); if (!r.ok) throw 0; setRes((await r.json()).results) } catch { toast(navigator.onLine ? 'Photo search is busy. Try again in a minute.' : 'Photo search needs the internet.') } setBusy(false) }
   const use = async (p: any) => { setBusy(true); try { let b: Blob | undefined; for (const u of [p.url, `https://api.openverse.org/v1/images/${p.id}/thumb/?full_size=true`, p.thumbnail]) { try { const r = await fetch(u); if (r.ok) { b = await r.blob(); if (b.type.startsWith('image/')) break; b = undefined } } catch {} } if (!b) throw 0; await e.addImage(b, { name: (p.title || 'Photo').slice(0, 40) }); close() } catch { toast('That photo could not be loaded.') } setBusy(false) }
-  return <><button className="big" onClick={async () => { for (const f of await pick('image/*', true)) try { await e.addImage(f) } catch { toast(`${f.name} could not be opened.`) } close() }}>Upload</button>
+  return <><button className="big" onClick={async () => { for (const f of await pick('image/*,video/*', true)) try { await e.addFile(f) } catch (y: any) { toast(isVideo(f) && y?.message ? y.message : `${f.name} could not be opened.`) } close() }}>Upload photo or video</button>
     <form onSubmit={x => { x.preventDefault(); search() }}><input type="search" enterKeyHint="search" placeholder="Search free photos" aria-label="Search free photos" value={q} onChange={x => setQ(x.target.value)} /></form>
     <div className={'photos' + (busy ? ' busy' : '')}>{res?.map(p => <button key={p.id} disabled={busy} aria-label={p.title} onClick={() => use(p)}><img crossOrigin="anonymous" src={preview(p)} alt="" loading="lazy" onError={x => { const i = x.currentTarget; if (i.src !== p.url) i.src = p.url; else i.parentElement!.style.display = 'none' }} /></button>)}</div>{res?.length === 0 && <p className="empty">No photos found.</p>}{res && res.length > 0 && <p className="hint">Public domain, via Openverse</p>}</>
 }

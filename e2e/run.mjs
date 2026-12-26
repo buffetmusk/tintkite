@@ -2,14 +2,17 @@
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { mkdirSync, statSync, writeFileSync, readFileSync } from 'fs'
+import { availableParallelism } from 'os'
 import assert from 'assert/strict'
 import { fileURLToPath } from 'url'
 const shots = fileURLToPath(new URL('./shots/', import.meta.url)); mkdirSync(shots, { recursive: true })
 const srv = await preview({ preview: { port: 4179, strictPort: true }, logLevel: 'error' }), url = 'http://localhost:4179/'
 const cr = await chromium.launch({ channel: 'chromium' }).catch(() => chromium.launch())
 const only = process.argv[2]
-async function run(name, fn, { browser = cr, view = { width: 1360, height: 860 }, ...o } = {}) {
-  if (only && !name.includes(only)) return true
+// Side by side, but never more than the machine can carry: a small build server would time out.
+let free = Math.max(2, Math.floor(availableParallelism() / (process.env.CI ? 2 : 1))); const queue = []
+async function run(name, fn, o) { if (only && !name.includes(only)) return true; if (free > 0) free--; else await new Promise(r => queue.push(r)); try { return await scenario(name, fn, o) } finally { queue.length ? queue.shift()() : free++ } }
+async function scenario(name, fn, { browser = cr, view = { width: 1360, height: 860 }, ...o } = {}) {
   const c = await browser.newContext({ viewport: view, acceptDownloads: true, ...o }), p = await c.newPage(), errs = []; p.setDefaultTimeout(20000)
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()))
   const t = Date.now(); try { await p.goto(url); await fn(p, s => p.screenshot({ path: shots + s + '.png' })); assert.deepEqual(errs, []); console.log('PASS', name, Date.now() - t + 'ms'); return true } catch (e) { console.log('FAIL', name, String(e.stack).slice(0, 700), errs.slice(0, 3)); await p.screenshot({ path: shots + 'fail-' + name.replace(/\W/g, '-') + '.png' }).catch(() => {}); return false } finally { await c.close() }
@@ -94,11 +97,40 @@ const jobs = [
     await home(); await start(p, 'Pitch deck'); const d = await get(p, 'PDF', 'open.pdf'); await home(); await open(d.f); await p.waitForFunction(() => window.canwow?.doc.name === 'open' && canwow.doc.pages.length === 4 && canwow.objects.length === 1); assert.ok(await p.evaluate(() => canwow.objects[0].locked && Math.abs(canwow.doc.w / canwow.doc.h - 16 / 9) < 0.01)); await p.waitForTimeout(500); await s('open-pdf')
     await home(); await open({ name: 'mark.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12" viewBox="0 0 24 12"><rect x="2" y="2" width="8" height="8" fill="#c33"/><circle cx="18" cy="6" r="4" fill="#36c"/></svg>') }); await p.waitForFunction(() => window.canwow?.doc.name === 'mark' && canwow.objects.length === 1); assert.equal(await dims(), 'mark,1000,500,1'); assert.deepEqual(await p.evaluate(() => { const c = canwow.objects[0].getCenterPoint(); return [c.x, c.y, canwow.objects[0].getObjects().length].map(Math.round) }), [500, 250, 2]); await s('open-svg')
     await home(); await p.evaluate(b => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'dropped.png', { type: 'image/png' })); document.querySelector('.home').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) }, (await png(p)).toString('base64')); await p.waitForFunction(() => window.canwow?.doc.name === 'dropped'); await home(); await s('home-open')
-    for (const [name, text] of [['clip.mp4', 'cannot open video yet'], ['notes.docx', 'opens photos, SVG, PDF'], ['bad.png', 'could not be read'], ['bad.pdf', 'PDF could not be read']]) { await open({ name, mimeType: '', buffer: Buffer.from('nope') }); await p.locator('.toast', { hasText: text }).waitFor() }
+    for (const [name, text] of [['clip.mp4', 'video could not be read'], ['notes.docx', 'opens photos, videos, SVG, PDF'], ['bad.png', 'could not be read'], ['bad.pdf', 'PDF could not be read']]) { await open({ name, mimeType: '', buffer: Buffer.from('nope') }); await p.locator('.toast', { hasText: text }).waitFor() }
     await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(300); await s('home-phone'); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   }),
   run('untouched design has a picture', async (p, s) => {
     await start(p, 'Recipe card'); assert.equal(await p.evaluate(() => canwow.objects.find(o => /^Roast/.test(o.text)).textLines.length), 1); await p.waitForTimeout(300); await s('recipe'); await p.getByRole('button', { name: 'All designs' }).click(); await p.locator('section', { has: p.getByRole('heading', { name: 'Yours' }) }).locator('.tile img').waitFor()
+  }),
+  run('edit video', async (p, s) => {
+    const files = fileURLToPath(new URL('./files/', import.meta.url)), choose = async (go, f) => { const [ch] = await Promise.all([p.waitForEvent('filechooser'), go()]); await ch.setFiles(files + f) }
+    // Reads a finished MP4 back: length, sound level in a stretch of time, and the brightness-coded clock of the test picture.
+    const probe = (f, spans) => p.evaluate(async ([b, spans]) => {
+      const buf = await (await fetch('data:video/mp4;base64,' + b)).arrayBuffer(), v = document.createElement('video'); v.src = URL.createObjectURL(new Blob([buf], { type: 'video/mp4' })); await new Promise((r, x) => { v.onloadeddata = r; v.onerror = () => x(new Error('unplayable')) })
+      const a = await new AudioContext({ sampleRate: 48000 }).decodeAudioData(buf.slice(0)).catch(() => null), level = ([x, y]) => { if (!a) return 0; const d = a.getChannelData(0).subarray(x * 48000, y * 48000); return Math.sqrt(d.reduce((n, q) => n + q * q, 0) / d.length) }
+      return { w: v.videoWidth, h: v.videoHeight, seconds: v.duration, sound: !!a, levels: spans.map(level) }
+    }, [readFileSync(f, 'base64'), spans])
+    await choose(() => p.getByRole('button', { name: 'Open', exact: true }).click(), 'clip.mp4'); await p.getByLabel('Start', { exact: true }).waitFor(); assert.deepEqual(await p.evaluate(() => [canwow.doc.w, canwow.doc.h, Math.round(canwow.doc.pages[0].seconds), canwow.active.clip.sound]), [320, 180, 4, true]); await p.waitForFunction(() => document.querySelectorAll('.film img').length === 7); await s('video')
+    await p.getByRole('button', { name: 'Play', exact: true }).click(); await p.waitForFunction(() => canwow.live?.l.el.currentTime > 0.4); await p.getByRole('button', { name: 'Stop', exact: true }).click(); await p.waitForFunction(() => !canwow.playing) // untrimmed, from 0
+    // Trim to 1s..3s with the keyboard, as someone without a mouse would.
+    const at = l => p.getByLabel(l, { exact: true }); await at('Start').focus(); for (let i = 0; i < 20; i++) await p.keyboard.press('ArrowRight'); await p.waitForFunction(() => Math.abs(canwow.active.clip.start - 1) < 0.01); await at('End').focus(); for (let i = 0; i < 20; i++) await p.keyboard.press('ArrowLeft'); await p.waitForFunction(() => Math.abs(canwow.active.clip.end - 3) < 0.06); await p.waitForFunction(() => Math.abs(canwow.doc.pages[0].seconds - 2) < 0.06)
+    await p.getByRole('button', { name: 'Play', exact: true }).click(); await p.waitForFunction(() => canwow.playing && canwow.active._originalElement instanceof HTMLCanvasElement); assert.ok(!(await p.evaluate(() => { canwow.commit(); return canwow.doc.pages[0].json })).includes('data:image'), 'saving while playing keeps the still'); await p.getByRole('button', { name: 'Stop', exact: true }).waitFor(); await p.waitForFunction(() => !canwow.playing && canwow.active._originalElement instanceof HTMLImageElement, null, { timeout: 8000 })
+    await p.evaluate(async () => { await canwow.addText('Day one', 1, { fill: '#ffffff' }); canwow.set({ anim: 'fade' }); canwow.select([]) })
+    const one = await get(p, 'MP4', 'v1.mp4'), x = await probe(one.f, [[0.5, 1.5]]); assert.deepEqual([x.w, x.h, x.sound], [320, 180, true]); assert.ok(Math.abs(x.seconds - 2) < 0.15, 'length ' + x.seconds); assert.ok(x.levels[0] > 0.02, 'clip sound ' + x.levels)
+    // Mute the clip, add a short song and a second, silent page: the song must carry on across both.
+    await p.evaluate(() => canwow.select([canwow.clips()[0]])); await at('Volume').focus(); await p.keyboard.press('Home'); await p.keyboard.press('Tab'); assert.equal(await p.evaluate(() => canwow.active.clip.volume), 0); await p.evaluate(() => canwow.select([]))
+    const two = await get(p, 'MP4', 'v2.mp4'); assert.equal((await probe(two.f, [[0.5, 1]])).sound, false, 'muted clip exports silent')
+    await p.getByRole('button', { name: 'Add page' }).click(); await p.waitForFunction(() => canwow.page === 1); await p.evaluate(() => canwow.setSeconds(1.5)); await choose(() => p.locator('.insp').getByRole('button', { name: 'Add', exact: true }).click(), 'song.mp3'); await p.getByText('song', { exact: true }).waitFor(); await s('music')
+    const three = await get(p, 'MP4', 'v3.mp4'), z = await probe(three.f, [[0.3, 1], [2.1, 2.6]]); assert.ok(Math.abs(z.seconds - 3.5) < 0.2, 'length ' + z.seconds); assert.ok(z.levels.every(l => l > 0.01), 'song on both pages ' + z.levels)
+    // Undo and redo cover trims and music, and a backup file carries both.
+    await p.keyboard.press('ControlOrMeta+z'); await p.waitForFunction(() => !canwow.doc.music); await p.keyboard.press('ControlOrMeta+Shift+z'); await p.waitForFunction(() => canwow.doc.music?.name === 'song')
+    const f = await get(p, 'Canwow', 'v.canwow'); await p.getByRole('button', { name: 'All designs' }).click(); const [ch] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'Open', exact: true }).click()]); await ch.setFiles(f.f); await p.waitForFunction(() => window.canwow?.doc.music && canwow.clips().length === 1); await p.evaluate(() => canwow.play(canwow.clips()[0])); await p.waitForFunction(() => canwow.live?.l.el.currentTime > 1.2)
+    const gif = await get(p, 'GIF', 'v.gif'); assert.equal(gif.head.toString('latin1', 0, 3), 'GIF')
+    // Clearing out: a reload keeps what designs use and drops the rest.
+    const stored = () => p.evaluate(() => new Promise(r => { const q = indexedDB.open('canwow'); q.onsuccess = () => { const k = q.result.transaction('assets').objectStore('assets').getAllKeys(); k.onsuccess = () => { q.result.close(); r(k.result.length) } } })); await p.getByRole('button', { name: 'All designs' }).click(); await p.locator('.home').waitFor(); await p.evaluate(() => new Promise(r => { const q = indexedDB.open('canwow'); q.onsuccess = () => { const t = q.result.transaction('assets', 'readwrite'); t.objectStore('assets').put(new Blob(['x']), 'orphan1'); t.oncomplete = () => { q.result.close(); r() } } })); const n = await stored(); await p.reload(); await p.getByRole('heading', { name: 'Yours' }).waitFor(); assert.ok((await stored()) < n); await p.locator('section', { has: p.getByRole('heading', { name: 'Yours' }) }).locator('.tile').first().click(); await p.waitForFunction(() => window.canwow?.clips().length === 1); await p.evaluate(() => canwow.play(canwow.clips()[0])); await p.waitForFunction(() => canwow.live?.l.el.currentTime > 1.1)
+    await p.locator('header').getByRole('button', { name: 'Present' }).click(); await p.locator('.present canvas').waitFor(); await p.waitForTimeout(700); await s('video-present'); await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(200); await p.evaluate(() => canwow.select([canwow.clips()[0]])); await p.locator('.editpill').click(); await p.waitForTimeout(500); await s('video-phone')
   }),
   run('present', async (p, s) => { await start(p, 'Pitch deck'); await p.locator('header').getByRole('button', { name: 'Present' }).click(); await p.locator('.present canvas').waitFor(); await p.waitForTimeout(300); await s('present'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await p.locator('.present').waitFor({ state: 'detached' }) }),
   run('phone', async (p, s) => {

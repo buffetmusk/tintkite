@@ -78,6 +78,18 @@
         "name": "Document",
         "role": "Editor",
         "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "mp4",
+          "mov",
+          "webm",
+          "mkv",
+          "m4v"
+        ],
+        "name": "Video",
+        "role": "Editor",
+        "rank": "Alternate"
       }
     ]
   }

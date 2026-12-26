@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BarChart3, ChevronLeft, Image, LayoutTemplate, Palette, Pencil, Play, Plus, Redo2, Search, Shapes as ShapesI, SlidersHorizontal, Sparkles, Type, Undo2, Files, Maximize } from 'lucide-react'
 import { FORMATS, uid, type Doc, type Page } from '../lib/types'
-import { addVersion, putDoc, versions, type Version } from '../lib/db'
+import { addVersion, assetUrl, putDoc, versions, type Version } from '../lib/db'
 import { Engine, isImage, isText, motionPlayer, newPage, thumb } from '../lib/engine'
 import { contrast, fillFields, parseCsv, toHex } from '../lib/layout'
 import { exportDoc, type Kind } from '../lib/export'
+import { hasVideo } from '../lib/video'
 import { Btn, Modal, Num, pick, useApp } from './bits'
 import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } from './Panels'
 import { Inspector } from './Inspector'
 import { AiPanel } from './AiPanel'
 import { host } from '../lib/ai'
 import { keys, screen } from '../lib/platform'
-const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Photos', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
+const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Media', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
 export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; onOpen: (d: Doc) => void }) {
   const { toast } = useApp(), e = useMemo(() => new Engine({ ...doc }), []), stage = useRef<HTMLDivElement>(null), [ready, setReady] = useState(false)
   const [panel, setPanel] = useState(''), [modal, setModal] = useState(''), [sheet, setSheet] = useState<'' | 'edit' | 'pages'>(''); useSyncExternalStore(e.subscribe, e.snapshot)
@@ -47,7 +48,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
   return <div className="editor">
     <header><Btn icon={ChevronLeft} label="All designs" onClick={exit} /><input className="title" aria-label="Design name" defaultValue={e.doc.name} onBlur={x => e.rename(x.target.value.trim() || 'Untitled')} onKeyDown={x => x.key === 'Enter' && (x.target as any).blur()} /><Btn icon={Undo2} label="Undo" disabled={!e.canUndo} onClick={() => e.undo()} /><Btn icon={Redo2} label="Redo" disabled={!e.canRedo} onClick={() => e.redo()} /><span className="gap" /><Btn icon={Search} label="Find any action" onClick={() => setModal('find')} /><Btn icon={Play} label="Present" onClick={() => setModal('present')} /><button className="primary" onClick={() => setModal('export')}>Export</button></header>
     <aside className={'pages' + (sheet === 'pages' ? ' up' : '')}><Pages e={e} ready={ready} /></aside>
-    <div className="stage" ref={stage} onPointerDownCapture={() => { if (panel && panel !== 'Draw' && panel !== 'AI') setPanel(''); setSheet('') }} onDragOver={x => x.preventDefault()} onDrop={async x => { x.preventDefault(); for (const f of x.dataTransfer.files) if (f.type.startsWith('image/')) await e.addImage(f) }} />
+    <div className="stage" ref={stage} onPointerDownCapture={() => { if (panel && panel !== 'Draw' && panel !== 'AI') setPanel(''); setSheet('') }} onDragOver={x => x.preventDefault()} onDrop={async x => { x.preventDefault(); for (const f of [...x.dataTransfer.files]) try { await e.addFile(f) } catch (y: any) { toast(y?.message || `${f.name} could not be opened.`) } }} />
     <button className="zoom" title="Fit to screen" aria-label="Fit to screen" onClick={() => e.fit()}><Maximize size={14} />{Math.round(e.zoom * 100)}%</button>
     {P && ready && <div className="pop" role="dialog" aria-label={panel}><P e={e} close={close} /></div>}
     {e.aiEdits > 0 && <div className="review" role="status"><span>AI edited this design</span><button className="mini" onClick={() => e.rejectAi()}>Undo all</button><button className="mini" onClick={() => e.keepAi()}>Keep</button></div>}
@@ -72,7 +73,7 @@ function Find({ actions, onClose }: { actions: [string, string, () => any][]; on
 }
 const KINDS: [Kind, string, string][] = [['png', 'PNG', 'Sharp image'], ['jpg', 'JPG', 'Small image'], ['webp', 'WebP', 'Web image'], ['pdf', 'PDF', 'Print and share'], ['svg', 'SVG', 'Scales forever'], ['pptx', 'PowerPoint', 'Editable slides'], ['mp4', 'MP4', 'Video'], ['gif', 'GIF', 'Loop'], ['canwow', 'Canwow', 'Backup file']]
 function Export({ e, onClose }: { e: Engine; onClose: () => void }) {
-  const { toast } = useApp(), [k, setK] = useState<Kind>('png'), [scale, setS] = useState(1), [tr, setT] = useState(false), [bl, setB] = useState(false), [all, setA] = useState(true), [run, setRun] = useState(-1), n = e.doc.pages.length
+  const { toast } = useApp(), [k, setK] = useState<Kind>(hasVideo(e.doc) ? 'mp4' : 'png'), [scale, setS] = useState(1), [tr, setT] = useState(false), [bl, setB] = useState(false), [all, setA] = useState(true), [run, setRun] = useState(-1), n = e.doc.pages.length
   const go = async () => { setRun(0); try { await e.flush(); await exportDoc(e.doc, k, { scale, transparent: tr, bleed: bl, quality: 0.92, pages: all ? e.doc.pages.map((_, i) => i) : [e.page] }, setRun).then(where => toast(where || 'Exported')); onClose() } catch (x: any) { console.error(x); toast(x?.message ?? 'The export did not finish.'); setRun(-1) } }
   return <Modal title="Export" onClose={onClose}><div className="kinds">{KINDS.map(([id, l, d]) => <button key={id} aria-pressed={k === id} onClick={() => setK(id)}><b>{l}</b>{d}</button>)}</div>
     {['png', 'jpg', 'webp'].includes(k) && <label className="row"><span>Size</span><select value={scale} onChange={x => setS(+x.target.value)}>{[0.5, 1, 2, 3, 4].map(s => <option key={s} value={s}>{Math.round(e.doc.w * s)} × {Math.round(e.doc.h * s)}</option>)}</select></label>}
@@ -117,7 +118,8 @@ function History({ e, onClose }: { e: Engine; onClose: () => void }) {
 function Present({ d, at, onClose }: { d: Doc; at: number; onClose: () => void }) {
   const [i, set] = useState(at), box = useRef<HTMLDivElement>(null), go = (n: number) => set(x => Math.max(0, Math.min(d.pages.length - 1, x + n)))
   useEffect(() => { box.current?.focus(); document.documentElement.requestFullscreen?.().catch(() => {}); return () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) } }, [])
-  useEffect(() => { let raf = 0, dead = false, cv: any; const W = innerWidth, H = innerHeight, s = Math.min(W / d.w, H / d.h) * Math.min(2, devicePixelRatio)
-    motionPlayer(d.pages[i], d.w, d.h, s).then(m => { cv = m.canvas; if (dead) return cv.dispose(); const el = m.canvas.getElement(); m.draw(0); box.current!.replaceChildren(el); el.style.cssText = 'max-width:100vw;max-height:100vh;width:auto;height:auto'; const t0 = performance.now(), f = () => { const t = (performance.now() - t0) / 1000; m.draw(t); if (t < 6 && !dead) raf = requestAnimationFrame(f) }; f() }); return () => { dead = true; cancelAnimationFrame(raf); cv?.dispose() } }, [i])
+  useEffect(() => { let raf = 0, dead = false, player: any; const W = innerWidth, H = innerHeight, s = Math.min(W / d.w, H / d.h) * Math.min(2, devicePixelRatio)
+    motionPlayer(d.pages[i], d.w, d.h, s).then(m => { player = m; if (dead) return m.close(); const el = m.canvas.getElement(); m.draw(0); box.current!.replaceChildren(el); el.style.cssText = 'max-width:100vw;max-height:100vh;width:auto;height:auto'; const t0 = performance.now(), f = () => { const t = (performance.now() - t0) / 1000; if (dead) return; m.draw(t); if (t < Math.max(6, d.pages[i].seconds + 0.5)) raf = requestAnimationFrame(f) }; f() }); return () => { dead = true; cancelAnimationFrame(raf); player?.close() } }, [i])
+  useEffect(() => { if (!d.music) return; const a = new Audio(); let off = false; a.loop = true; a.volume = d.music.volume; assetUrl(d.music.src.slice(6)).then(u => { if (!off) { a.src = u; a.play().catch(() => {}) } }); return () => { off = true; a.pause(); a.removeAttribute('src') } }, [])
   return <div className="present" tabIndex={-1} ref={box} role="dialog" aria-label="Presenting" onKeyDown={x => { if (x.key === 'Escape') onClose(); if (/Right|Down| |Enter/.test(x.key)) go(1); if (/Left|Up/.test(x.key)) go(-1) }} onClick={x => { if (x.clientY < 60) return onClose(); x.clientX < innerWidth * 0.3 ? go(-1) : i === d.pages.length - 1 ? onClose() : go(1) }} />
 }

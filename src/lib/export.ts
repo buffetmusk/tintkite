@@ -1,4 +1,5 @@
-import type { Doc, Page } from './types'
+import type { Clip, Doc, Obj, Page } from './types'
+import { mix } from './video'
 import { buildStatic, isText, motionPlayer } from './engine'
 import { assetIdsIn, getAsset, putAsset, toDataUrl } from './db'
 import { toHex } from './layout'
@@ -11,8 +12,11 @@ const clean = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'desi
 export async function deliver(b: Blob, name: string): Promise<string | void> {
   if (android) {
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')])
-    const data = (await toDataUrl(b)).split(',')[1], { uri } = await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })
-    const kept = await Filesystem.writeFile({ path: 'Canwow/' + name, data, directory: Directory.Documents, recursive: true }).then(() => true, () => false)
+    // Written in pieces: a video sent across in one go can run a phone out of memory. Three bytes make four letters, so each piece stands alone.
+    const STEP = 3 * 2 ** 20, piece = async (i: number) => (await toDataUrl(b.slice(i, i + STEP))).split(',')[1] ?? ''
+    const { uri } = await Filesystem.writeFile({ path: name, data: await piece(0), directory: Directory.Cache }); for (let i = STEP; i < b.size; i += STEP) await Filesystem.appendFile({ path: name, data: await piece(i), directory: Directory.Cache })
+    await Filesystem.mkdir({ path: 'Canwow', directory: Directory.Documents, recursive: true }).catch(() => {})
+    const kept = await Filesystem.copy({ from: name, directory: Directory.Cache, to: 'Canwow/' + name, toDirectory: Directory.Documents }).then(() => true, () => false)
     await Share.share({ title: name, files: [uri] }).catch(e => { if (!/cancel/i.test(String(e?.message))) throw e }); return kept ? 'Saved in Documents, Canwow' : undefined
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
@@ -64,30 +68,32 @@ export async function exportDoc(d: Doc, kind: Kind, o: Opts, tick: (n: number) =
     }
     return deliver((await x.write({ outputType: 'blob' })) as Blob, name + '.pptx')
   }
-  const fps = kind === 'gif' ? 12 : 30, s = Math.min(1, (kind === 'gif' ? 540 : 1920) / Math.max(d.w, d.h)), total = pages.reduce((n, p) => n + Math.round(p.seconds * fps), 0); let n = 0
+  const fps = kind === 'gif' ? 12 : 30, s = Math.min(1, (kind === 'gif' ? 540 : 1920) / Math.max(d.w, d.h)), count = (p: Page) => Math.max(1, Math.round(p.seconds * fps)), total = pages.reduce((n, p) => n + count(p), 0); let n = 0
   const even = (v: number) => Math.max(2, Math.round((v * s) / 2) * 2), W = even(d.w), H = even(d.h), stage = document.createElement('canvas'); stage.width = W; stage.height = H; const g = stage.getContext('2d', { willReadFrequently: kind === 'gif' })!
-  const frames = async (each: (n: number) => Promise<void> | void) => { for (const p of pages) { const m = await motionPlayer(p, d.w, d.h, s); for (let i = 0; i < Math.round(p.seconds * fps); i++) { m.draw(i / fps); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(m.canvas.getElement(), 0, 0, W, H); await each(n++); if (n % 8 === 0) { tick(n / total); await new Promise(r => setTimeout(r)) } } m.canvas.dispose() } }
+  const frames = async (each: (n: number) => Promise<void> | void) => { for (const p of pages) { const times = Array.from({ length: count(p) }, (_, i) => i / fps), m = await motionPlayer(p, d.w, d.h, s, times); try { for (const t of times) { await m.draw(t); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(m.canvas.getElement(), 0, 0, W, H); await each(n++); if (n % 8 === 0) { tick(n / total); await new Promise(r => setTimeout(r)) } } } finally { await m.close() } } }
   if (kind === 'gif') {
     const { GIFEncoder, quantize, applyPalette } = await import('gifenc' as any), e = GIFEncoder()
     await frames(() => { const px = g.getImageData(0, 0, W, H).data, pal = quantize(px, 256); e.writeFrame(applyPalette(px, pal), W, H, { palette: pal, delay: 1000 / fps }) }); e.finish(); return deliver(new Blob([e.bytes()], { type: 'image/gif' }), name + '.gif')
   }
   if (!('VideoEncoder' in window)) throw new Error('Video needs a newer system version')
-  const { Muxer, ArrayBufferTarget } = await import('mp4-muxer'), base = { width: W, height: H, bitrate: 9e6, framerate: fps }
-  let pick: any; for (const [codec, mux] of [['avc1.640033', 'avc'], ['avc1.42003e', 'avc'], ['vp09.00.41.08', 'vp9']] as const) if ((await VideoEncoder.isConfigSupported({ ...base, codec }).catch(() => null))?.supported) { pick = { codec, mux }; break }
-  if (!pick) throw new Error('This device cannot encode video')
-  const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: pick.mux, width: W, height: H, frameRate: fps }, fastStart: 'in-memory' }); let bad: any
-  const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => { bad = e } }); enc.configure({ ...base, codec: pick.codec })
-  await frames(async i => { if (bad) throw bad; const f = new VideoFrame(stage, { timestamp: (i * 1e6) / fps, duration: 1e6 / fps }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close(); while (enc.encodeQueueSize > 12) await new Promise(r => setTimeout(r, 4)) })
-  await enc.flush(); if (bad) throw bad; enc.close(); mux.finalize(); return deliver(new Blob([mux.target.buffer], { type: 'video/mp4' }), name + '.mp4')
+  const m = await import('mediabunny'), bitrate = 9e6, codec = await m.getFirstEncodableVideoCodec(['avc', 'vp9'], { width: W, height: H, bitrate, frameRate: fps }); if (!codec) throw new Error('This device cannot encode video')
+  let at = 0; const parts = pages.flatMap(p => { const from = at; at += count(p) / fps; return clipsIn(p).map(clip => ({ clip, at: from, seconds: count(p) / fps })) }), sound = await mix(parts, total / fps, d.music)
+  const out = new m.Output({ format: new m.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new m.BufferTarget() }), film = new m.CanvasSource(stage, { codec, bitrate, keyFrameInterval: 2 }); out.addVideoTrack(film, { frameRate: fps })
+  const voice = sound && (await m.getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: sound.sampleRate, bitrate: 192e3 })); if (sound && !voice) throw new Error('This device cannot save sound in a video')
+  const track = voice ? new m.AudioBufferSource({ codec: voice, bitrate: 192e3 }) : null; if (track) out.addAudioTrack(track)
+  try { await out.start(); if (track) { await track.add(sound!); track.close() } await frames(i => film.add(i / fps, 1 / fps)); film.close(); await out.finalize() } catch (e) { await out.cancel().catch(() => {}); throw e }
+  return deliver(new Blob([out.target.buffer!], { type: 'video/mp4' }), name + '.mp4')
 }
+/** Every video on a stored page, including those inside groups. */
+function clipsIn(p: Page): Clip[] { const walk = (l: Obj[]): Clip[] => l.flatMap(o => [...(o.clip ? [o.clip as Clip] : []), ...walk(o.objects ?? [])]); return walk(JSON.parse(p.json).objects) }
 export async function packDoc(d: Doc) {
-  const assets: Record<string, string> = {}; for (const id of assetIdsIn(JSON.stringify(d.pages))) { const b = await getAsset(id); if (b) assets[id] = await toDataUrl(b) }
+  const assets: Record<string, string> = {}; let size = 0; for (const id of assetIdsIn(JSON.stringify([d.pages, d.music ?? null]))) { const b = await getAsset(id); if (!b) continue; if ((size += b.size) > 300e6) throw new Error('This design has too much video for one backup file'); assets[id] = await toDataUrl(b) }
   return new Blob([JSON.stringify({ canwow: 1, doc: d, assets })], { type: 'application/json' })
 }
 export async function unpackDoc(f: Blob): Promise<Doc> {
   let x: any; try { x = JSON.parse(await f.text()) } catch { throw new Error('This is not a Canwow file') }
   if ((x?.canwow ?? x?.daub) !== 1 || !Array.isArray(x.doc?.pages) || !x.doc.pages.length) throw new Error('This is not a Canwow file')
-  let pages = JSON.stringify(x.doc.pages)
-  for (const [id, u] of Object.entries(x.assets ?? {})) { if (!/^[a-z0-9]+$/.test(id) || !String(u).startsWith('data:image/')) continue; const n = await putAsset(await (await fetch(u as string)).blob()); pages = pages.replaceAll('asset:' + id, 'asset:' + n) }
-  return { ...x.doc, id: uid(), updated: Date.now(), pages: JSON.parse(pages) }
+  let body = JSON.stringify({ pages: x.doc.pages, music: x.doc.music })
+  for (const [id, u] of Object.entries(x.assets ?? {})) { if (!/^[a-z0-9]+$/.test(id) || !/^data:(image|video|audio)\//.test(String(u))) continue; const n = await putAsset(await (await fetch(u as string)).blob()); body = body.replaceAll('asset:' + id, 'asset:' + n) }
+  return { ...x.doc, id: uid(), updated: Date.now(), ...JSON.parse(body) }
 }

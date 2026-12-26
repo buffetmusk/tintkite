@@ -8,7 +8,7 @@ const dir = mkdtempSync(tmpdir() + '/canwow-'), shots = fileURLToPath(new URL('.
 const open = async () => { const a = await _electron.launch({ args: ['.', '--user-data-dir=' + dir], env: { ...process.env, CANWOW_HIDDEN: '1', CANWOW_PORT: '47993' } }), p = await a.firstWindow(); p.on('console', m => m.type() === 'error' && console.log('console:', m.text().slice(0, 300))); await p.getByRole('button', { name: 'New design' }).waitFor(); return [a, p] }
 let [a, p] = await open()
 await p.getByRole('button', { name: 'New design' }).click(); await p.getByRole('button', { name: 'Square post' }).click(); await p.locator('.insp').waitFor()
-await p.getByRole('button', { name: 'Photos' }).click(); await p.getByLabel('Search free photos').fill('dog portrait'); await p.keyboard.press('Enter'); await p.locator('.photos img').first().waitFor({ timeout: 25000 })
+await p.getByRole('button', { name: 'Media' }).click(); await p.getByLabel('Search free photos').fill('dog portrait'); await p.keyboard.press('Enter'); await p.locator('.photos img').first().waitFor({ timeout: 25000 })
 await p.waitForTimeout(1500); await p.locator('.photos button:visible').first().click(); await p.waitForFunction(() => canwow.objects.length === 1, null, { timeout: 30000 }); console.log('PASS photo search'); await p.screenshot({ path: shots + 'desk-photo.png' })
 const t = Date.now(); await p.getByRole('button', { name: 'Remove background' }).click(); await p.getByRole('button', { name: 'Add page' }).click(); // leaving the page must not lose the result
  await p.waitForFunction(() => /removed|internet/.test(document.querySelector('.toast').textContent), null, { timeout: 280000 })

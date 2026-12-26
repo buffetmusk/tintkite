@@ -1,8 +1,9 @@
 import { ActiveSelection, Canvas, Circle, FabricImage, FabricObject, FabricText, Gradient, Group, IText, Path, PencilBrush, Point, Rect, Shadow, StaticCanvas, Textbox, config, filters, loadSVGFromString, util } from 'fabric'
-import type { Doc, Obj, Page, PageData, ChartSpec } from './types'
+import type { Clip, Doc, Music, Obj, Page, PageData, ChartSpec } from './types'
 import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
+import { frames, importMusic, importVideo, isAudio, isVideo, Live, posterAt } from './video'
 import { refitPage, snap, type Box } from './layout'
 
 // Sizes are stored precisely, so a block that fills the page still reaches the edge after resizing.
@@ -12,7 +13,12 @@ config.configure({ textureSize: 4096, NUM_FRACTION_DIGITS: 8 })
 const cached = Rect.prototype.shouldCache
 Rect.prototype.shouldCache = function () { return this.needsItsOwnCache() || (!!this.stroke && this.strokeWidth > 0 && this.opacity < 1) ? cached.call(this) : (this.ownCaching = false) }
 FabricObject.ownDefaults.originX = 'left'; FabricObject.ownDefaults.originY = 'top'
-FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look']
+FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look', 'clip']
+// While a video plays, the picture holds live frames. What gets saved is always its still.
+const srcOf = FabricImage.prototype.getSrc
+FabricImage.prototype.getSrc = function (this: any, filtered?: boolean) { return this.clip && !filtered && this._originalElement instanceof HTMLCanvasElement ? this.clip.poster : srcOf.call(this, filtered) }
+export function setFrame(o: FO, el: any) { (o as any).setElement(el, { width: o.width, height: o.height }); o.set('dirty', true); o.group?.set('dirty', true) }
+const still = (url: string) => new Promise<HTMLImageElement>((r, x) => { const i = new Image(); i.onload = () => r(i); i.onerror = x; i.src = url })
 Object.assign(FabricObject.ownDefaults, { cornerColor: '#fff', cornerStrokeColor: '#0B6B4F', borderColor: '#0B6B4F', cornerStyle: 'circle', transparentCorners: false, cornerSize: 11, touchCornerSize: 30, borderScaleFactor: 1.5, padding: 0 })
 
 export type FO = FabricObject & Obj
@@ -56,7 +62,7 @@ export class Engine {
     this.ro = new ResizeObserver(() => { c.setDimensions({ width: stage.clientWidth, height: stage.clientHeight }); this.userZoomed ? c.requestRenderAll() : this.fit() }); this.ro.observe(stage)
     this.gestures(); await this.load(0); this.now = this.pack(); this.fit()
   }
-  dispose() { this.ro?.disconnect(); this.cleanup.forEach(f => f()); clearTimeout(this.timer); const c = this.canvas; return this.flush().finally(() => c.dispose()) }
+  dispose() { this.stop(); this.ro?.disconnect(); this.cleanup.forEach(f => f()); clearTimeout(this.timer); const c = this.canvas; return this.flush().finally(() => c.dispose()) }
   private setClip() { this.canvas.clipPath = new Rect({ left: 0, top: 0, width: this.doc.w, height: this.doc.h, strokeWidth: 0 }) }
 
   /* ---------- view ---------- */
@@ -103,8 +109,9 @@ export class Engine {
 
   /* ---------- pages and history ---------- */
   private toJson() { const { objects, background } = this.canvas.toObject() as any; return dehydrate(JSON.stringify({ objects, background: background ?? '#ffffff' })) }
-  private pack() { return JSON.stringify({ page: this.page, w: this.doc.w, h: this.doc.h, dpi: this.doc.dpi, pages: this.doc.pages }) }
+  private pack() { return JSON.stringify({ page: this.page, w: this.doc.w, h: this.doc.h, dpi: this.doc.dpi, music: this.doc.music, pages: this.doc.pages }) }
   private async load(i: number) {
+    this.stop()
     this.page = Math.max(0, Math.min(i, this.doc.pages.length - 1))
     const json = await hydrate(this.doc.pages[this.page].json); await ensureFonts(json)
     this.canvas.discardActiveObject(); await this.canvas.loadFromJSON(json); this.setClip()
@@ -135,14 +142,14 @@ export class Engine {
   get canUndo() { return this.past.length > 0 } get canRedo() { return this.future.length > 0 }
   private travel(from: string[], to: string[]) { return this.queue(async () => {
     const s = from.pop(); if (!s) return
-    to.push(this.now); this.now = s; const d = JSON.parse(s); this.doc.pages = d.pages; const same = this.doc.w === d.w && this.doc.h === d.h; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; await this.load(d.page); this.touch(); if (!same || !this.userZoomed) this.fit()
+    to.push(this.now); this.now = s; const d = JSON.parse(s); this.doc.pages = d.pages; const same = this.doc.w === d.w && this.doc.h === d.h; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; this.doc.music = d.music; await this.load(d.page); this.touch(); if (!same || !this.userZoomed) this.fit()
   }) }
   undo() { return this.travel(this.past, this.future) } redo() { return this.travel(this.future, this.past) }
   goto(i: number) { return this.queue(async () => { this.endText(); if (i !== this.page) { await this.load(i); this.now = this.pack() } }) }
   private endText() { const a = this.canvas.getActiveObject(); if (a instanceof IText && a.isEditing) a.exitEditing() }
   setPages(pages: Page[], at = this.page) { return this.queue(async () => { this.endText(); this.doc.pages = pages; await this.load(at); this.record() }) }
   /** Put back pages together with the size they were made for. */
-  restore(d: Pick<Doc, 'pages' | 'w' | 'h' | 'dpi'>, at = 0) { return this.queue(async () => { this.endText(); this.doc.pages = d.pages; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; await this.load(at); this.record(); this.fit() }) }
+  restore(d: Pick<Doc, 'pages' | 'w' | 'h' | 'dpi' | 'music'>, at = 0) { return this.queue(async () => { this.endText(); this.doc.pages = d.pages; if ('music' in d) this.doc.music = d.music; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; await this.load(at); this.record(); this.fit() }) }
   /** Every page, laid out again for another size. */
   refit(w: number, h: number): Page[] { return this.doc.pages.map(p => ({ ...p, json: JSON.stringify(refitPage(JSON.parse(p.json), this.doc.w, this.doc.h, w, h)) })) }
   async resize(w: number, h: number, dpi = this.doc.dpi) { await this.queue(async () => this.endText()); return this.restore({ pages: this.refit(w, h), w, h, dpi }, this.page) }
@@ -204,6 +211,42 @@ export class Engine {
     const im = await FabricImage.fromURL(await assetUrl(id)); im.set({ name: 'Photo', ...meta } as any)
     im.scale(Math.min((this.doc.w * 0.7) / im.width, (this.doc.h * 0.7) / im.height)); return this.put(im as any)
   }
+  /* ---------- video and music ---------- */
+  addFile(f: File): Promise<any> { return isVideo(f) ? this.addVideo(f) : isAudio(f) ? this.addMusic(f) : this.addImage(f) }
+  async addVideo(f: File) {
+    const { clip, poster } = await importVideo(f), len = clip.end - clip.start, first = !this.clips().length
+    this.doc.pages = this.doc.pages.map((p, i) => i === this.page ? { ...p, seconds: first ? len : Math.max(p.seconds, len) } : p)
+    return this.addAsset(poster, { name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Video', clip: { ...clip, src: await assetUrl(clip.src.slice(6)), poster: await assetUrl(poster) } })
+  }
+  async addMusic(f: File) { this.setMusic(await importMusic(f)) }
+  setMusic(m?: Music, done = true) { this.doc.music = m; done ? this.record() : this.emit() }
+  clips() { return this.objects.filter(o => o.clip) }
+  private live: { o: FO; l: Live; raf: number } | null = null
+  get playing() { return !!this.live?.raf }
+  private liveFor(o: FO) { if (this.live?.o !== o) { this.stop(); this.live = { o, l: new Live(o.clip), raf: 0 } } return this.live! }
+  /** Show one moment of a video while its ends are being dragged. */
+  async peek(o: FO, t: number) { this.cut++; const v = this.liveFor(o); this.pause(); await v.l.seek(t); if (this.live === v && v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } }
+  private pause() { if (this.live) { cancelAnimationFrame(this.live.raf); this.live.raf = 0; this.live.l.el.pause() } }
+  async play(o: FO) {
+    this.stop(); const v = this.liveFor(o), c: Clip = o.clip; v.raf = 1; this.emit(); try { await v.l.seek(c.start); await v.l.el.play() } catch (x) { if (this.live === v) this.stop(); throw x }
+    const tick = () => { if (this.live !== v || !v.raf) return; if (v.l.el.ended || v.l.el.currentTime >= c.end) return this.stop(); if (v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } v.raf = requestAnimationFrame(tick) }; tick()
+  }
+  /** Back to the still picture. */
+  stop() {
+    const v = this.live; if (!v) return; this.pause(); this.live = null; v.l.close(); this.emit()
+    still(v.o.clip.poster).then(i => { if (this.live?.o !== v.o && this.objects.includes(v.o)) { setFrame(v.o, i); this.canvas.requestRenderAll() } }, () => {})
+  }
+  private cut = 0
+  /** Only the newest trim counts: reading its still takes a moment, and another drag may start meanwhile. */
+  async trim(o: FO, start: number, end: number) {
+    const c: Clip = o.clip, old = c.end - c.start, len = end - start, mine = ++this.cut; let next = { ...c, start, end }
+    if (start !== c.start) { const b = await posterAt(c, start); if (b) next = { ...next, poster: await assetUrl(await putAsset(b)) } }
+    const pic = await still(next.poster); if (mine !== this.cut || !this.objects.includes(o)) return
+    // A page as long as its video stays that way.
+    this.doc.pages = this.doc.pages.map((p, i) => i === this.page && Math.abs(p.seconds - old) < 0.06 ? { ...p, seconds: Math.max(len, ...this.clips().filter(x => x !== o).map(x => x.clip.end - x.clip.start)) } : p)
+    o.set({ clip: { ...next, volume: o.clip.volume } } as any); if (this.live?.o === o) this.stop(); setFrame(o, pic); this.commit()
+  }
+  setVolume(o: FO, volume: number, done = true) { o.set({ clip: { ...o.clip, volume } } as any); if (this.live?.o === o) this.live.l.el.volume = volume; done ? this.commit() : this.emit() }
   /** Swap the picture and keep the frame: same place, size, crop shape and effects. */
   async replaceImage(o: FabricImage & Obj, b: Blob, keepCrop = false) {
     const id = await putAsset(await shrink(b)), w = o.width, h = o.height, cx = o.cropX, cy = o.cropY, old = o.getOriginalSize()
@@ -334,10 +377,13 @@ export function chartGroup({ kind, rows, colors }: ChartSpec) {
 
 /* ---------- motion ---------- */
 export const ANIMS = ['none', 'fade', 'rise', 'slide', 'pop', 'spin']
-export async function motionPlayer(p: Page, w: number, h: number, scale: number) {
+/** `times` reads exact frames in that order, for export. Without it, videos play in real time with sound. */
+export async function motionPlayer(p: Page, w: number, h: number, scale: number, times?: number[]) {
   const c = await buildStatic(p, w, h, scale); let k = 0
+  const all = (g: any): FO[] => g.getObjects().flatMap((o: any) => o instanceof Group ? all(o) : [o]), films = await Promise.all(all(c).filter(o => o.clip).map(async o => ({ o, live: times ? null : new Live(o.clip), read: times ? await frames(o.clip, times) : null })))
   const items = c.getObjects().filter((o: any) => o.anim && o.anim !== 'none').map((o: any) => ({ o, delay: 0.1 + k++ * 0.12, c: o.getCenterPoint(), sx: o.scaleX, sy: o.scaleY, op: o.opacity, an: o.angle }))
-  return { canvas: c, draw(t: number) {
+  return { canvas: c, async close() { for (const f of films) { f.live?.close(); await f.read?.close() } await c.dispose() }, async draw(t: number) {
+    for (const f of films) if (f.live) { f.live.sync(t); if (f.live.paint()) setFrame(f.o, f.live.canvas) } else { const el = await f.read!.next(); if (el) setFrame(f.o, el) }
     for (const { o, delay, c: q, sx, sy, op, an } of items) {
       const x = Math.min(1, Math.max(0, (t - delay) / 0.7)), e = 1 - (1 - x) ** 3, z = o.anim === 'pop' ? Math.max(0.001, x < 1 ? 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2 : 1) : 1
       o.set({ opacity: op * Math.min(1, x * 2), scaleX: sx * z, scaleY: sy * z, angle: an + (o.anim === 'spin' ? (e - 1) * 90 : 0) })

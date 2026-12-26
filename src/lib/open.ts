@@ -4,8 +4,9 @@ import { uid } from './types'
 import { assetUrl, dehydrate, putAsset, shrink } from './db'
 import { newPage, thumb } from './engine'
 import { unpackDoc } from './export'
+import { importVideo, isVideo } from './video'
 /** Everything Canwow can open from the person's own device. Starts with a dot so Android offers every file. */
-export const OPENS = '.canwow,.daub,.pdf,.svg,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,image/*,application/pdf,application/json'
+export const OPENS = '.canwow,.daub,.pdf,.svg,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.mp4,.mov,.webm,.mkv,.m4v,image/*,video/*,application/pdf,application/json'
 const MAX_PAGES = 100
 const title = (f: File) => f.name.replace(/\.[^.]+$/, '').trim() || 'Untitled'
 const plain = (o: FabricObject, more: Obj = {}) => JSON.parse(dehydrate(JSON.stringify({ ...o.toObject(), id: uid(), ...more }))) as Obj
@@ -18,12 +19,15 @@ export async function openFile(f: File, tick: (s: string) => void = () => {}): P
   if (x === 'canwow' || x === 'daub' || x === 'json') return unpackDoc(f)
   if (x === 'pdf' || t === 'application/pdf') return openPdf(f, tick)
   if (x === 'svg' || t === 'image/svg+xml') return openSvg(f)
-  if (t.startsWith('video/') || /^(mp4|mov|webm|mkv|avi|m4v)$/.test(x)) throw new Error('Canwow cannot open video yet.')
+  if (isVideo(f)) {
+    const { clip, poster } = await importVideo(f), im = await FabricImage.fromURL(await assetUrl(poster)); im.set({ name: 'Video', left: 0, top: 0 } as any)
+    return finish(title(f), clip.w, clip.h, 96, [{ ...newPage({ objects: [plain(im, { clip })], background: '#000000' }), seconds: clip.end - clip.start }])
+  }
   if (t.startsWith('image/') || /^(png|jpe?g|webp|gif|avif|bmp|hei[cf]|tiff?)$/.test(x)) {
     let im: FabricImage; try { im = await picture(f, 'Photo', 4096) } catch { throw new Error(/^(hei[cf]|tiff?)$/.test(x) ? 'Save this photo as JPG or PNG first.' : 'This picture could not be read.') }
     return finish(title(f), im.width, im.height, 96, [newPage({ objects: [plain(im)], background: '#ffffff' })])
   }
-  throw new Error('Canwow opens photos, SVG, PDF and Canwow files.')
+  throw new Error('Canwow opens photos, videos, SVG, PDF and Canwow files.')
 }
 async function openSvg(f: File) {
   const r = await loadSVGFromString(await f.text()).catch(() => null), objs = (r?.objects.filter(Boolean) ?? []) as FabricObject[]; if (!r || !objs.length) throw new Error('This SVG has nothing to draw.')

@@ -38,7 +38,7 @@ export const host: { engine: Engine | null; create: ((name: string, w: number, h
 const round = (n: number) => Math.round(n * 10) / 10
 function describe(o: FO) {
   const c = o.getCenterPoint(), w = o.getScaledWidth(), h = o.getScaledHeight(), t = isText(o)
-  return { id: o.id, type: o.chart ? 'chart' : o.qr ? 'qr' : t ? 'text' : o.type, ...(o.name && { name: o.name }), ...(t && { text: o.text, font: label(o.fontFamily), size: round(o.fontSize * o.scaleY), weight: o.fontWeight, align: o.textAlign }), x: round(c.x - w / 2), y: round(c.y - h / 2), w: round(w), h: round(h), ...(o.angle && { angle: round(o.angle) }), ...(toHex(o.fill) && { fill: toHex(o.fill) }), ...(o.locked && { locked: true }), ...(!o.visible && { hidden: true }) }
+  return { id: o.id, type: o.chart ? 'chart' : o.qr ? 'qr' : o.clip ? 'video' : t ? 'text' : o.type, ...(o.name && { name: o.name }), ...(t && { text: o.text, font: label(o.fontFamily), size: round(o.fontSize * o.scaleY), weight: o.fontWeight, align: o.textAlign }), x: round(c.x - w / 2), y: round(c.y - h / 2), w: round(w), h: round(h), ...(o.angle && { angle: round(o.angle) }), ...(toHex(o.fill) && { fill: toHex(o.fill) }), ...(o.locked && { locked: true }), ...(!o.visible && { hidden: true }) }
 }
 const fontOf = (f: string) => FONTS.find(x => label(x).toLowerCase() === String(f).toLowerCase())
 const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined), color = (v: any) => { if (v === undefined) return undefined; if (!toHex(v)) throw new Error(`${v} is not a hex colour`); return v }

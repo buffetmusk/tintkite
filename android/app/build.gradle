@@ -22,10 +22,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // With a key, builds are signed for publishing and can update older versions. Without one they are test builds.
+    def key = System.getenv('ANDROID_KEYSTORE_FILE')
+    signingConfigs {
+        if (key) published {
+            storeFile file(key)
+            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            keyAlias 'tintkite'
+            keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            minifyEnabled false
+            signingConfig key ? signingConfigs.published : signingConfigs.debug
         }
     }
 }

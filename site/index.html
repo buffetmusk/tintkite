@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tintkite: free design and video app for Mac and Windows</title>
+<meta name="description" content="Make posters, posts, decks and videos on your own computer. Tintkite is free, open source, works offline and needs no account.">
+<link rel="canonical" href="https://buffetmusk.github.io/tintkite/"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#FFF4E3">
+<meta property="og:type" content="website"><meta property="og:title" content="Tintkite: design anything, free"><meta property="og:description" content="Posters, posts, decks and videos. Works offline, no account."><meta property="og:url" content="https://buffetmusk.github.io/tintkite/"><meta property="og:image" content="https://buffetmusk.github.io/tintkite/share.png"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Tintkite","applicationCategory":"DesignApplication","operatingSystem":"macOS 13+, Windows 10+","url":"https://buffetmusk.github.io/tintkite/","license":"https://github.com/buffetmusk/tintkite/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<style>
+@font-face{font-family:Bricolage;src:url(bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Inter;src:url(inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box;margin:0}html{-webkit-text-size-adjust:100%}
+body{--ink:#12241D;--mute:#55655E;--accent:#0B6B4F;background:#FFF4E3;color:var(--ink);font:17px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-underline-offset:4px}:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
+header,main,footer{max-width:1120px;margin:auto;padding-inline:24px}
+header{display:flex;align-items:center;justify-content:space-between;padding-block:22px}
+.name{display:flex;align-items:center;gap:8px;font:700 22px Bricolage;letter-spacing:-.02em;text-decoration:none}.name svg{width:32px;height:32px}
+.quiet,footer a{color:var(--mute);text-decoration:none}.quiet:hover,footer a:hover{color:var(--ink);text-decoration:underline}
+.hero{text-align:center;padding:72px 0 56px}h1{font:750 clamp(44px,8vw,88px)/1 Bricolage;letter-spacing:-.035em;text-wrap:balance}
+.hero p{color:var(--mute);margin-top:20px;font-size:19px;text-wrap:balance}
+.get{display:inline-block;margin-top:32px;background:var(--accent);color:#fff;font:600 18px Inter,sans-serif;border:0;border-radius:14px;padding:17px 30px;text-decoration:none;cursor:pointer}.get:hover{background:#095a42}
+.hero .all{font-size:15px;margin-top:18px}.all a{padding:8px 2px}
+.shot{display:block;width:100%;height:auto;border-radius:16px;box-shadow:0 0 0 1px rgba(18,36,29,.08),0 30px 80px -20px rgba(18,36,29,.28)}
+.points{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;padding:88px 0}h2{font:700 24px/1.2 Bricolage;letter-spacing:-.02em}.points p{color:var(--mute);margin-top:8px}
+.first{border-top:1px solid rgba(18,36,29,.14);padding:56px 0 72px;display:grid;grid-template-columns:1fr 2fr;gap:40px}.first p{color:var(--mute);margin-top:8px}
+details{border-bottom:1px solid rgba(18,36,29,.14)}summary{cursor:pointer;padding:16px 0;font-weight:600;list-style:none;display:flex;justify-content:space-between}summary::-webkit-details-marker{display:none}summary::after{content:"+";color:var(--mute);font-weight:400}details[open] summary::after{content:"–"}details p{padding-bottom:20px}ol{padding:0 0 8px 20px;color:var(--mute)}li{padding:3px 0}li b{color:var(--ink);font-weight:600}
+footer{display:flex;gap:24px;flex-wrap:wrap;padding-block:24px 40px;font-size:15px;color:var(--mute)}footer span{margin-right:auto}
+@media(max-width:760px){.hero{padding:44px 0 40px}.points{grid-template-columns:1fr;gap:28px;padding:56px 0}.first{grid-template-columns:1fr;gap:16px;padding:40px 0 48px}.shot{width:170%;border-radius:12px}main{overflow:hidden}footer span{width:100%}}
+</style>
+</head>
+<body>
+<header><a class="name" href="./"><svg viewBox="112 112 800 800" aria-hidden="true"><path d="M734 176L358 307L570 439Z" fill="#E5573F"/><path d="M734 176L782 572L570 439Z" fill="#F2B544"/><path d="M358 307L570 439L347 795Z" fill="#0B6B4F"/><path d="M782 572L570 439L347 795Z" fill="#8CCBB0"/><circle cx="295" cy="857" r="36" fill="#0B6B4F"/></svg>Tintkite</a><a class="quiet" href="https://github.com/buffetmusk/tintkite">Source code</a></header>
+<main>
+<section class="hero">
+<h1>Design anything, free.</h1>
+<p>Posters, posts, decks and videos. Works offline, no account.</p>
+<a class="get" id="get" href="#all">Download</a>
+<p class="all" id="all"><a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac.dmg">Mac</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Mac-Intel.dmg">Mac with Intel</a> · <a href="https://github.com/buffetmusk/tintkite/releases/latest/download/Tintkite-Windows.exe">Windows</a> · Android soon</p>
+</section>
+<img class="shot" src="app.webp" width="2000" height="1250" alt="A market poster open in Tintkite, with the tools below it" fetchpriority="high">
+<section class="points">
+<div><h2>Start from a layout</h2><p>Or a blank page, in any size.</p></div>
+<div><h2>Edit video too</h2><p>Split, trim, remove pauses, add captions.</p></div>
+<div><h2>Bring your own AI</h2><p>Claude, ChatGPT or Gemini, if you like.</p></div>
+</section>
+<section class="first" id="first">
+<div><h2>First time opening</h2><p>Tintkite is new, so your computer will ask if you trust it.</p></div>
+<div>
+<details id="on-mac"><summary>Mac</summary><ol><li>Open the download and drag Tintkite to <b>Applications</b>.</li><li>Open Tintkite. When it is blocked, choose <b>Done</b>.</li><li>Go to <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and choose <b>Open Anyway</b>.</li></ol><p>Needs macOS 13 or later.</p></details>
+<details id="on-windows"><summary>Windows</summary><ol><li>Open the download.</li><li>If a blue box appears, choose <b>More info</b>, then <b>Run anyway</b>.</li></ol><p>Needs Windows 10 or later.</p></details>
+</div>
+</section>
+</main>
+<footer><span>Free under the MIT licence</span><a href="https://github.com/buffetmusk/tintkite/releases">All versions</a><a href="https://github.com/buffetmusk/tintkite/issues">Report a problem</a></footer>
+<script>
+/* One button that fits the visitor's device. Phones cannot run it yet, so there the button sends the link on. */
+(function () {
+  var ua = navigator.userAgent, get = document.getElementById('get'), links = document.querySelectorAll('#all a'), page = document.querySelector('link[rel=canonical]').href
+  var phone = /iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), mac = !phone && /Macintosh/.test(ua), win = /Windows/.test(ua)
+  if (phone) {
+    get.textContent = 'Send to your computer'; get.href = 'mailto:?subject=' + encodeURIComponent('Tintkite for my computer') + '&body=' + encodeURIComponent(page)
+    if (navigator.share) get.addEventListener('click', function (e) { e.preventDefault(); navigator.share({ title: 'Tintkite', url: page }).catch(function () {}) })
+  } else if (mac) {
+    get.textContent = 'Download for Mac'; get.href = links[0].href; document.getElementById('on-mac').open = true
+    // Only some browsers say which chip a Mac has. The others get Apple silicon, with Intel listed below.
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (d) { if (d.architecture === 'x86') get.href = links[1].href }, function () {})
+  } else if (win) { get.textContent = 'Download for Windows'; get.href = links[2].href; document.getElementById('on-windows').open = true }
+})()
+</script>
+</body>
+</html>

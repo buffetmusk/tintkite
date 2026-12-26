@@ -6,3 +6,4 @@ e2e/shots
 ios/App/App/public
 ios/App/Pods
 recovered
+android/smoke-*.png

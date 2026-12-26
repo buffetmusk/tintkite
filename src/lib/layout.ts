@@ -99,6 +99,18 @@ export function fillFields(p: PageData, row: Record<string, string>): PageData {
   return { ...p, objects: p.objects.map(go) }
 }
 
+/** New bottom-to-top order after moving the picked layers. They keep their own order and move as one. */
+export function restack(n: number, picked: Set<number>, to: 'front' | 'back' | 'up' | 'down') {
+  const a = Array.from({ length: n }, (_, i) => i), rest = a.filter(i => !picked.has(i)), mine = a.filter(i => picked.has(i))
+  if (to === 'front') return [...rest, ...mine]
+  if (to === 'back') return [...mine, ...rest]
+  const swap = (i: number, j: number) => { if (picked.has(a[i]) && !picked.has(a[j])) [a[i], a[j]] = [a[j], a[i]] }
+  if (to === 'up') for (let i = n - 2; i >= 0; i--) swap(i, i + 1); else for (let i = 1; i < n; i++) swap(i, i - 1)
+  return a
+}
+/** One press of an arrow key: a whole pixel, or more when the page is zoomed out so far that a pixel would not show. */
+export const nudgeStep = (zoom: number) => Math.max(1, Math.round(1 / zoom))
+
 export interface Box { l: number; t: number; w: number; h: number }
 /** Snap a moving box to other boxes and the page. Returns the shift and the guide lines to draw. */
 export function snap(m: Box, others: Box[], tol: number) {

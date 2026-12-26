@@ -5,7 +5,7 @@ import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
 import { frames, importMusic, importVideo, isAudio, isVideo, listen, Live, loudness, posterAt } from './video'
-import { refitPage, snap, type Box } from './layout'
+import { nudgeStep, refitPage, restack, snap, type Box } from './layout'
 import type { Area } from './crop'
 import { blankPicture, OUTLINES } from './frames'
 
@@ -56,7 +56,8 @@ export class Engine {
     this.stage = stage
     const c = this.canvas = new Canvas(el, { preserveObjectStacking: true, controlsAboveOverlay: true, selectionColor: 'rgba(11,107,79,.08)', selectionBorderColor: '#0B6B4F', stopContextMenu: true, targetFindTolerance: 6 })
     this.setClip()
-    c.on('object:moving', e => this.onMove(e.target as FO, e.e as any))
+    c.on('object:moving', e => { this.onMove(e.target as FO, e.e as any); this.emit() })
+    c.on('contextmenu', ({ e, target }) => { if (this.drawing || (this.active as any)?.isEditing) return; const t = target as FO | undefined; if (!t) this.select([]); else if (t !== this.active && !this.selection.includes(t)) this.select([t]); this.onMenu?.((e as MouseEvent).clientX, (e as MouseEvent).clientY) })
     c.on('mouse:up', () => { this.guides = { x: null, y: null }; c.requestRenderAll() })
     c.on('after:render', () => this.drawGuides())
     for (const ev of ['selection:created', 'selection:updated', 'selection:cleared', 'object:scaling', 'object:rotating', 'text:editing:entered'] as const) c.on(ev, () => this.emit())
@@ -95,9 +96,12 @@ export class Engine {
     on('touchmove', (e: TouchEvent) => { if (last && e.touches.length === 2) { e.stopPropagation(); e.preventDefault(); const n = two(e); this.zoomBy(n.d / last.d, n); this.pan(n.x - last.x, n.y - last.y); last = n } }, { capture: true, passive: false })
     on('touchend', (e: TouchEvent) => { if (e.touches.length < 2) last = null }, { capture: true })
   }
+  onMenu?: (x: number, y: number) => void
+  snapping = localStorage.getItem('snapping') !== 'off'
+  setSnapping(on: boolean) { this.snapping = on; localStorage.setItem('snapping', on ? 'on' : 'off'); this.emit() }
   private onMove(o: FO, e: MouseEvent) {
     this.over = null; if (isImage(o) && !o.look?.frame && 'clientX' in e) { const f = this.frameAt(e.clientX, e.clientY); if (f?.look.empty) { this.over = f; this.guides = { x: null, y: null }; return } }
-    if (e?.altKey) { this.guides = { x: null, y: null }; return }
+    if (!this.snapping || e?.altKey || e?.metaKey || e?.ctrlKey) { this.guides = { x: null, y: null }; return }
     o.setCoords()
     const b = (x: FabricObject): Box => { const r = x.getBoundingRect(); return { l: r.left, t: r.top, w: r.width, h: r.height } }, mine = new Set(this.selection)
     const r = snap(b(o), [{ l: 0, t: 0, w: this.doc.w, h: this.doc.h }, ...this.canvas.getObjects().filter(x => !mine.has(x as FO) && x.visible).map(b)], 6 / this.zoom)
@@ -403,12 +407,18 @@ export class Engine {
     if (!this.clip) return; const list = await util.enlivenObjects<FO>(JSON.parse(JSON.stringify(this.clip)))
     list.forEach(o => { o.set({ id: uid(), left: o.left + shift, top: o.top + shift }); applyLock(o); o.setCoords(); this.canvas.add(o) }); this.select(list); this.commit()
   }
+  get hasClip() { return !!this.clip }
+  /** Paste with the middle of the copy where the person clicked. */
+  pasteAt(x: number, y: number) { return this.batch(async () => { if (!this.clip) return; await this.paste(0); const o = this.active, r = this.stage.getBoundingClientRect(), v = this.canvas.viewportTransform; if (!o) return; o.setPositionByOrigin(new Point((x - r.left - v[4]) / v[0], (y - r.top - v[5]) / v[3]), 'center', 'center'); o.setCoords() }) }
+  selectAll() { this.select(this.objects.filter(o => !o.locked && o.visible)) }
+  toggleLock() { const on = !this.selection.some(o => o.locked); this.set({ locked: on }); this.select(this.selection) }
+  editText() { const o = this.active as any; if (o instanceof IText && !this.stuck) { o.enterEditing(); o.selectAll(); this.canvas.requestRenderAll() } }
   async duplicate() { const k = this.clip; await this.copy(); await this.paste(); this.clip = k }
   copyStyle() { const o = this.active; if (!o) return; const keys = isText(o) ? ['fill', 'fontFamily', 'fontWeight', 'fontStyle', 'charSpacing', 'lineHeight', 'textAlign', 'shadow', 'stroke', 'strokeWidth', 'paintFirst', 'textBackgroundColor', 'look', 'opacity'] : ['fill', 'stroke', 'strokeWidth', 'shadow', 'opacity']; this.style = Object.fromEntries(keys.map(k => [k, (o as any)[k]])); this.emit() }
   pasteStyle() { if (this.style) this.set(this.style) } get hasStyle() { return !!this.style }
   group() { const s = this.objects.filter(o => this.selection.includes(o)); if (s.length < 2) return; this.canvas.discardActiveObject(); this.canvas.remove(...s); const g = new Group(s); g.set({ id: uid(), name: 'Group' } as any); this.canvas.add(g); this.canvas.setActiveObject(g); this.commit() }
   ungroup() { const g = this.active; if (!(g instanceof Group) || g instanceof ActiveSelection) return; this.canvas.remove(g); const l = g.removeAll() as FO[]; l.forEach(o => { o.set({ id: o.id ?? uid() }); o.setCoords() }); this.canvas.add(...l); this.select(l); this.commit() }
-  order(to: 'front' | 'back' | 'up' | 'down') { const c = this.canvas; for (const o of this.selection) ({ front: () => c.bringObjectToFront(o), back: () => c.sendObjectToBack(o), up: () => c.bringObjectForward(o), down: () => c.sendObjectBackwards(o) })[to](); this.commit() }
+  order(to: 'front' | 'back' | 'up' | 'down') { const l = [...this.objects], s = this.selection; if (!s.length) return; restack(l.length, new Set(s.map(o => l.indexOf(o))), to).forEach((k, i) => this.canvas.moveObjectTo(l[k], i)); this.commit() }
   moveLayer(o: FO, i: number) { this.canvas.moveObjectTo(o, i); this.commit() }
   align(to: string) {
     const s = this.selection; if (!s.length) return; this.canvas.discardActiveObject()
@@ -421,7 +431,12 @@ export class Engine {
     else b.forEach((r, i) => mv(i, to === 'left' ? L : to === 'center' ? (L + R - r.width) / 2 : to === 'right' ? R - r.width : r.left, to === 'top' ? T : to === 'middle' ? (T + B - r.height) / 2 : to === 'bottom' ? B - r.height : r.top))
     this.select(s); this.commit()
   }
-  nudge(x: number, y: number) { const o = this.active; if (!o || o.locked) return; o.set({ left: o.left + x, top: o.top + y }); o.setCoords(); this.commit() }
+  get stuck() { return this.selection.some(o => o.locked) }
+  /** Arrow keys. `fine` moves exactly one pixel at any zoom. False when the item is locked. */
+  nudge(x: number, y: number, fine = false) { const o = this.active; if (!o || this.stuck) return !o; const k = fine ? 1 : nudgeStep(this.zoom); o.set({ left: o.left + x * k, top: o.top + y * k }); o.setCoords(); this.commit(); return true }
+  /** Type an exact place: the left or top edge of what is selected, measured from the page corner. */
+  placeTo(side: 'x' | 'y', n: number) { const o = this.active; if (!o || this.stuck) return; const b = o.getBoundingRect(); if (side === 'x') o.set({ left: o.left + n - b.left }); else o.set({ top: o.top + n - b.top }); o.setCoords(); this.commit() }
+  turnTo(n: number) { const o = this.active; if (!o || this.stuck) return; const c = o.getCenterPoint(); o.set({ angle: ((n % 360) + 360) % 360 }); o.setPositionByOrigin(c, 'center', 'center'); o.setCoords(); this.commit() }
   draw(on: boolean, color = '#12241D', width = 8, marker = false) {
     this.canvas.isDrawingMode = on; if (on) { const b = new PencilBrush(this.canvas); b.color = marker ? color + '66' : color; b.width = width; b.decimate = 3; this.canvas.freeDrawingBrush = b; this.canvas.discardActiveObject() } this.canvas.requestRenderAll(); this.emit()
   }

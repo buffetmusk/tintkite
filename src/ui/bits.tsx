@@ -12,7 +12,7 @@ export function Slide({ label, value, min, max, step = 1, onChange, onDone }: { 
 export function Num({ label, value, onSet, min = 0 }: { label: string; value: number; onSet: (n: number) => void; min?: number }) {
   const [v, set] = useState(String(value)); useEffect(() => set(String(value)), [value])
   const go = () => { const n = parseFloat(v); if (Number.isFinite(n) && n >= min) { if (n !== value) onSet(n) } else set(String(value)) }
-  return <input className="num" aria-label={label} title={label} inputMode="decimal" value={v} onChange={e => set(e.target.value)} onBlur={go} onKeyDown={e => { if (e.key === 'Enter') (e.target as any).blur(); e.stopPropagation() }} />
+  return <input className="num" aria-label={label} title={label} inputMode="decimal" value={v} onChange={e => set(e.target.value)} onBlur={go} onKeyDown={e => { if (e.key === 'Enter') (e.target as any).blur(); const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0, was = parseFloat(v); if (d && Number.isFinite(was)) { e.preventDefault(); const n = Math.max(min, Math.round((was + d * (e.shiftKey ? 10 : 1)) * 10) / 10); set(String(n)); if (n !== value) onSet(n) } e.stopPropagation() }} />
 }
 export function Color({ label, value, swatches, onChange, onDone }: { label: string; value: any; swatches: string[]; onChange: (c: string) => void; onDone: () => void }) {
   const hex = toHex(value), [open, set] = useState(false)

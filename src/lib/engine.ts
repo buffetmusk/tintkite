@@ -1,5 +1,5 @@
 import { ActiveSelection, Canvas, Circle, FabricImage, FabricObject, FabricText, Gradient, Group, IText, Path, PencilBrush, Point, Rect, Shadow, StaticCanvas, Textbox, config, filters, loadSVGFromString, util } from 'fabric'
-import { kept, lasts, lines, pauses, snap as quietest, tidy, toSource, type Span } from './cuts'
+import { fromParts, kept, lasts, lines, pauses, snap as quietest, tidy, toSource, type Span } from './cuts'
 import type { Caps, Clip, Said, Doc, Music, Obj, Page, PageData, ChartSpec } from './types'
 import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
@@ -226,10 +226,15 @@ export class Engine {
   get playing() { return !!this.live?.raf }
   private liveFor(o: FO) { if (this.live?.o !== o) { this.stop(); this.live = { o, l: new Live(o.clip), raf: 0 } } return this.live! }
   /** Show one moment of a video while its ends are being dragged. */
-  async peek(o: FO, t: number) { this.cut++; const v = this.liveFor(o); this.pause(); await v.l.seek(t); if (this.live === v && v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } }
+  async peek(o: FO, t: number) { const v = this.liveFor(o); this.pause(); await v.l.seek(t); if (this.live === v && v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } }
   private pause() { if (this.live) { cancelAnimationFrame(this.live.raf); this.live.raf = 0; this.live.l.el.pause() } }
-  async play(o: FO) {
-    this.stop(); const v = this.liveFor(o), c: Clip = o.clip; v.raf = 1; this.emit(); try { await v.l.seek(kept(c)[0][0]); await v.l.el.play() } catch (x) { if (this.live === v) this.stop(); throw x }
+  /** Hold the picture where it is. */
+  halt() { if (this.playing) { this.pause(); this.emit() } }
+  /** Where a video is now, in seconds of the original. */
+  clock(o: FO) { return this.live?.o === o ? this.live.l.el.currentTime : null }
+  /** `from` is in seconds of what is kept. */
+  async play(o: FO, from = 0) {
+    const v = this.liveFor(o), c: Clip = o.clip; this.pause(); v.raf = 1; this.emit(); try { await v.l.seek(toSource(c, from)); if (this.live !== v || !v.raf) return; await v.l.el.play() } catch (x) { if (this.live === v && v.raf) { this.stop(); throw x } return }
     const tick = () => { if (this.live !== v || !v.raf) return; const now = v.l.el.currentTime, skip = c.cuts?.find(([a, b]) => now >= a && now < b - 0.02); if (v.l.el.ended || now >= kept(c).at(-1)![1]) return this.stop(); if (skip && !v.l.el.seeking) v.l.el.currentTime = skip[1]; if (v.l.paint()) { setFrame(o, v.l.canvas); this.canvas.requestRenderAll() } v.raf = requestAnimationFrame(tick) }; tick()
   }
   /** Back to the still picture. */
@@ -238,8 +243,12 @@ export class Engine {
     still(v.o.clip.poster).then(i => { if (this.live?.o !== v.o && this.objects.includes(v.o)) { setFrame(v.o, i); this.canvas.requestRenderAll() } }, () => {})
   }
   private cut = 0
-  /** Only the newest trim counts: reading its still takes a moment, and another drag may start meanwhile. */
-  trim(o: FO, start: number, end: number) { const c: Clip = o.clip, next = { ...c, start, end }; return this.reclip(o, lasts(next) < 0.2 ? { ...next, cuts: undefined } : next) }
+  /** Only the newest trim counts: reading its still takes a moment, and another edit may start meanwhile. */
+  setParts(o: FO, list: Span[]) {
+    const c: Clip = o.clip, next = { ...c, ...fromParts(list, c.length) }
+    if (String(kept(next)) !== String(kept(c))) return this.reclip(o, next)
+    o.set({ clip: next } as any); this.commit(); return Promise.resolve()
+  }
   private async reclip(o: FO, next: Clip) {
     const c: Clip = o.clip, old = lasts(c), len = lasts(next), at = kept(next)[0][0], mine = ++this.cut
     if (at !== kept(c)[0][0]) { const b = await posterAt(c, at); if (b) next = { ...next, poster: await assetUrl(await putAsset(b)) } }

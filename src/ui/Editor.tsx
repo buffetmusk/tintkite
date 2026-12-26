@@ -10,6 +10,7 @@ import { Btn, Modal, Num, pick, useApp } from './bits'
 import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } from './Panels'
 import { Inspector } from './Inspector'
 import { AiPanel } from './AiPanel'
+import { Timeline } from './Timeline'
 import { host } from '../lib/ai'
 import { keys, screen } from '../lib/platform'
 const DOCK = [['AI', Sparkles, AiPanel], ['Layouts', LayoutTemplate, Layouts], ['Text', Type, TextPanel], ['Shapes', ShapesI, Shapes], ['Media', Image, Photos], ['Data', BarChart3, DataPanel], ['Draw', Pencil, DrawPanel], ['Brand', Palette, BrandPanel]] as const
@@ -44,12 +45,14 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
     const paste = async (x: ClipboardEvent) => { if (/INPUT|TEXTAREA/.test((x.target as HTMLElement).tagName) || (e.active as any)?.isEditing) return; const f = [...(x.clipboardData?.files ?? [])].filter(q => q.type.startsWith('image/')); if (f.length) for (const q of f) await e.addImage(q); else e.paste() }
     window.addEventListener('keydown', k); window.addEventListener('paste', paste); return () => { window.removeEventListener('keydown', k); window.removeEventListener('paste', paste) }
   }, [modal])
-  const P = DOCK.find(d => d[0] === panel)?.[2]
-  return <div className="editor">
+  useEffect(() => { if (modal) e.halt() }, [modal])
+  const P = DOCK.find(d => d[0] === panel)?.[2], films = ready ? e.clips() : [], film = films.find(o => o === e.active) ?? films[0]
+  return <div className={'editor' + (film ? ' cutting' : '')}>
     <header><Btn icon={ChevronLeft} label="All designs" onClick={exit} /><input className="title" aria-label="Design name" defaultValue={e.doc.name} onBlur={x => e.rename(x.target.value.trim() || 'Untitled')} onKeyDown={x => x.key === 'Enter' && (x.target as any).blur()} /><Btn icon={Undo2} label="Undo" disabled={!e.canUndo} onClick={() => e.undo()} /><Btn icon={Redo2} label="Redo" disabled={!e.canRedo} onClick={() => e.redo()} /><span className="gap" /><Btn icon={Search} label="Find any action" onClick={() => setModal('find')} /><Btn icon={Play} label="Present" onClick={() => setModal('present')} /><button className="primary" onClick={() => setModal('export')}>Export</button></header>
     <aside className={'pages' + (sheet === 'pages' ? ' up' : '')}><Pages e={e} ready={ready} /></aside>
     <div className="stage" ref={stage} onPointerDownCapture={() => { if (panel && panel !== 'Draw' && panel !== 'AI') setPanel(''); setSheet('') }} onDragOver={x => x.preventDefault()} onDrop={async x => { x.preventDefault(); for (const f of [...x.dataTransfer.files]) try { await e.addFile(f) } catch (y: any) { toast(y?.message || `${f.name} could not be opened.`) } }} />
     <button className="zoom" title="Fit to screen" aria-label="Fit to screen" onClick={() => e.fit()}><Maximize size={14} />{Math.round(e.zoom * 100)}%</button>
+    {film && <Timeline key={film.id} e={e} o={film} onCaptions={() => { setPanel(''); setSheet('edit') }} />}
     {P && ready && <div className="pop" role="dialog" aria-label={panel}><P e={e} close={close} /></div>}
     {e.aiEdits > 0 && <div className="review" role="status"><span>AI edited this design</span><button className="mini" onClick={() => e.rejectAi()}>Undo all</button><button className="mini" onClick={() => e.keepAi()}>Keep</button></div>}
     <nav className="dock" aria-label="Add">{DOCK.map(([n, I]) => <button key={n} aria-pressed={panel === n} onClick={() => { setSheet(''); setPanel(panel === n ? '' : n) }}><I size={20} strokeWidth={1.75} />{n}</button>)}<button className="phone" aria-pressed={sheet === 'pages'} onClick={() => { setPanel(''); setSheet(sheet === 'pages' ? '' : 'pages') }}><Files size={20} strokeWidth={1.75} />Pages</button></nav>

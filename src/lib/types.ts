@@ -3,7 +3,7 @@ export interface PageData { objects: Obj[]; background: any }
 export interface Page { id: string; json: string; seconds: number }
 export interface Doc { id: string; name: string; w: number; h: number; dpi: number; pages: Page[]; updated: number; thumb?: string; music?: Music }
 /** src and poster are asset:<id> when stored. Times are seconds in the original video; w and h are the frame size used. */
-export interface Clip { src: string; poster: string; w: number; h: number; length: number; start: number; end: number; volume: number; sound: boolean; cuts?: [number, number][] }
+export interface Clip { src: string; poster: string; w: number; h: number; length: number; start: number; end: number; volume: number; sound: boolean; cuts?: [number, number][]; marks?: number[] }
 /** Words and when they are heard, in seconds of the original video. */
 export interface Said { t: string; a: number; b: number }
 export interface Caps { src: string; words: Said[] }

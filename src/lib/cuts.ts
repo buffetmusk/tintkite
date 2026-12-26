@@ -16,6 +16,15 @@ export function kept(c: Clip): Span[] {
 }
 export const lasts = (c: Clip) => kept(c).reduce((n, [a, b]) => n + b - a, 0)
 export function toSource(c: Clip, t: number) { const k = kept(c); for (const [a, b] of k) { if (t < b - a) return a + Math.max(0, t); t -= b - a } return (k.at(-1)?.[1] ?? c.end) - 0.001 }
+/** The reverse of toSource. A moment that was cut lands where the next kept one begins. */
+export function toPage(c: Clip, t: number) { let at = 0; for (const [a, b] of kept(c)) { if (t < a) return at; if (t < b) return at + t - a; at += b - a } return at }
+/** What plays, also divided where the person split it. */
+export function parts(c: Clip): Span[] { return kept(c).flatMap(([a, b]) => { const m = [a, ...(c.marks ?? []).filter(t => t > a + 0.04 && t < b - 0.04), b]; return m.slice(1).map((t, i) => [m[i], t] as Span) }) }
+/** The other way round: what a clip must say so that exactly these parts play. */
+export function fromParts(p: Span[], length: number): Pick<Clip, 'start' | 'end' | 'cuts' | 'marks'> {
+  const gaps = p.slice(1).map(([a], i) => [p[i][1], a] as Span), cuts = tidy(gaps, length), marks = gaps.filter(([a, b]) => b - a < 0.04).map(([a]) => a)
+  return { start: p[0][0], end: p.at(-1)![1], cuts: cuts.length ? cuts : undefined, marks: marks.length ? marks : undefined }
+}
 
 /* ---------- loudness ---------- */
 export const STEP = 0.02

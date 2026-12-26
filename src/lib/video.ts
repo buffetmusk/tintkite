@@ -52,14 +52,16 @@ export async function frames(c: Clip, times: number[]) {
 /** Real-time playback for the editor and for presenting. */
 export class Live {
   readonly el = document.createElement('video'); readonly canvas = document.createElement('canvas'); private g: CanvasRenderingContext2D
-  constructor(readonly clip: Clip) { this.canvas.width = clip.w; this.canvas.height = clip.h; this.g = this.canvas.getContext('2d')!; this.el.playsInline = true; this.el.preload = 'auto'; this.el.volume = clip.volume; this.el.src = clip.src }
+  constructor(readonly clip: Clip) { this.canvas.width = clip.w; this.canvas.height = clip.h; this.g = this.canvas.getContext('2d')!; this.loaded.catch(() => {}); this.el.playsInline = true; this.el.preload = 'auto'; this.el.volume = clip.volume; this.el.src = clip.src }
   /** False until the video has a frame to show, so the still picture stays up instead of a black flash. */
   paint() { if (this.el.readyState < 2) return false; this.g.drawImage(this.el, 0, 0, this.canvas.width, this.canvas.height); return true }
+  private when(ev: string) { return new Promise<void>((r, x) => { this.el.addEventListener(ev, () => r(), { once: true }); this.el.addEventListener('error', () => x(new Error('This video could not be played')), { once: true }) }) }
+  /** Reported once in a video's life, so it is noted from the start. Asking later, in the middle of a seek, would wait for ever. */
+  private loaded = this.when('loadeddata')
   /** Before a video has loaded, asking for 0 seconds never reports back, so wait for it to load first. */
   async seek(t: number) {
-    const until = (ev: string, ok: () => boolean) => ok() ? Promise.resolve() : new Promise<void>((r, x) => { this.el.addEventListener(ev, () => r(), { once: true }); this.el.addEventListener('error', () => x(new Error('This video could not be played')), { once: true }) })
-    await until('loadeddata', () => this.el.readyState >= 2); if (Math.abs(this.el.currentTime - t) < 0.001 && !this.el.seeking) return
-    this.el.currentTime = t; await until('seeked', () => !this.el.seeking)
+    await this.loaded; if (Math.abs(this.el.currentTime - t) >= 0.001) this.el.currentTime = t
+    if (this.el.seeking) await this.when('seeked')
   }
   /** Keep the video in step with the page clock. */
   sync(t: number) {

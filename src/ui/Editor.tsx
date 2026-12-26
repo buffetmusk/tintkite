@@ -3,7 +3,7 @@ import { BarChart3, ChevronLeft, Image, LayoutTemplate, Palette, Pencil, Play, P
 import { FORMATS, uid, type Doc, type Page } from '../lib/types'
 import { addVersion, putDoc, versions, type Version } from '../lib/db'
 import { Engine, isText, motionPlayer, newPage, thumb } from '../lib/engine'
-import { contrast, fillFields, parseCsv, refitPage, toHex } from '../lib/layout'
+import { contrast, fillFields, parseCsv, toHex } from '../lib/layout'
 import { exportDoc, type Kind } from '../lib/export'
 import { Btn, Modal, Num, pick, useApp } from './bits'
 import { BrandPanel, DataPanel, DrawPanel, Layouts, Photos, Shapes, TextPanel } from './Panels'
@@ -24,7 +24,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
   const exit = async () => { await e.flush().catch(() => {}); onExit() }, close = useCallback(() => setPanel(''), [])
   useEffect(() => { screen.back = () => { if (modal) setModal(''); else if (panel || sheet) { setPanel(''); setSheet('') } else exit(); return true }; return () => { screen.back = null } })
   const actions: [string, string, () => any][] = [
-    ['Export', '⌘E', () => setModal('export')], ['Resize to other formats', '', () => setModal('resize')], ['Check design', '', () => setModal('check')], ['Fill from a spreadsheet', '', () => setModal('bulk')], ['Earlier versions', '', () => setModal('history')], ['Present', '', () => setModal('present')],
+    ['Export', '⌘E', () => setModal('export')], ['Resize', '', () => setModal('resize')], ['Check design', '', () => setModal('check')], ['Fill from a spreadsheet', '', () => setModal('bulk')], ['Earlier versions', '', () => setModal('history')], ['Present', '', () => setModal('present')],
     ['Duplicate', '⌘D', () => e.duplicate()], ['Copy style', '⌥⌘C', () => e.copyStyle()], ['Paste style', '⌥⌘V', () => e.pasteStyle()], ['Group', '⌘G', () => e.group()], ['Ungroup', '⇧⌘G', () => e.ungroup()], ['Select everything', '⌘A', () => e.select(e.objects.filter(o => !o.locked && o.visible))],
     ['Bring to front', ']', () => e.order('front')], ['Send to back', '[', () => e.order('back')], ['Space evenly across', '', () => e.align('spreadX')], ['Space evenly down', '', () => e.align('spreadY')], ['Tidy into a grid', '', () => e.align('tidy')], ['Add page', '', () => e.addPage()], ['Duplicate page', '', () => e.copyPage()], ['Fit to screen', '⌘0', () => e.fit()],
     ...DOCK.map(([n]) => ['Add: ' + n, '', () => setPanel(n)] as [string, string, () => any]),
@@ -53,7 +53,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
     {e.aiEdits > 0 && <div className="review" role="status"><span>AI edited this design</span><button className="mini" onClick={() => e.rejectAi()}>Undo all</button><button className="mini" onClick={() => e.keepAi()}>Keep</button></div>}
     <nav className="dock" aria-label="Add">{DOCK.map(([n, I]) => <button key={n} aria-pressed={panel === n} onClick={() => { setSheet(''); setPanel(panel === n ? '' : n) }}><I size={20} strokeWidth={1.75} />{n}</button>)}<button className="phone" aria-pressed={sheet === 'pages'} onClick={() => { setPanel(''); setSheet(sheet === 'pages' ? '' : 'pages') }}><Files size={20} strokeWidth={1.75} />Pages</button></nav>
     <button className="editpill" aria-pressed={sheet === 'edit'} onClick={() => { setPanel(''); if (sheet !== 'edit') e.reveal(); else e.fit(); setSheet(sheet === 'edit' ? '' : 'edit') }}><SlidersHorizontal size={16} />{sheet === 'edit' ? 'Done' : 'Edit'}</button>
-    <aside className={'side' + (sheet === 'edit' ? ' up' : '')}>{ready && <Inspector e={e} />}</aside>
+    <aside className={'side' + (sheet === 'edit' ? ' up' : '')}>{ready && <Inspector e={e} onResize={() => setModal('resize')} />}</aside>
     {modal === 'find' && <Find actions={actions} onClose={() => setModal('')} />}{modal === 'export' && <Export e={e} onClose={() => setModal('')} />}{modal === 'resize' && <Resize e={e} onClose={() => setModal('')} />}{modal === 'check' && <Check e={e} onClose={() => setModal('')} />}{modal === 'bulk' && <Bulk e={e} onOpen={onOpen} onClose={() => setModal('')} />}{modal === 'history' && <History e={e} onClose={() => setModal('')} />}{modal === 'present' && <Present d={e.doc} at={e.page} onClose={() => setModal('')} />}
   </div>
 }
@@ -80,9 +80,17 @@ function Export({ e, onClose }: { e: Engine; onClose: () => void }) {
     <button className="primary wide" disabled={run >= 0} onClick={go}>{run >= 0 ? `Exporting ${Math.round(run * 100)}%` : 'Export'}</button></Modal>
 }
 function Resize({ e, onClose }: { e: Engine; onClose: () => void }) {
-  const { toast } = useApp(), [on, set] = useState<string[]>([])
-  const go = async () => { await e.flush(); for (const id of on) { const f = FORMATS.find(x => x.id === id)!, pages = e.doc.pages.map(p => ({ ...p, id: uid(), json: JSON.stringify(refitPage(JSON.parse(p.json), e.doc.w, e.doc.h, f.w, f.h)) })), d: Doc = { ...e.doc, id: uid(), name: `${e.doc.name}, ${f.name}`, w: f.w, h: f.h, dpi: f.dpi, pages, updated: Date.now() }; d.thumb = await thumb(pages[0], f.w, f.h); await putDoc(d) } toast(on.length > 1 ? `${on.length} copies are in your designs` : 'The copy is in your designs'); onClose() }
-  return <Modal title="Resize copies" onClose={onClose}><div className="formats">{FORMATS.filter(f => f.w !== e.doc.w || f.h !== e.doc.h).map(f => <button key={f.id} aria-pressed={on.includes(f.id)} onClick={() => set(on.includes(f.id) ? on.filter(x => x !== f.id) : [...on, f.id])}><i style={{ aspectRatio: `${f.w}/${f.h}`, [f.w > f.h ? 'width' : 'height']: 40 }} />{f.name}</button>)}</div><button className="primary wide" disabled={!on.length} onClick={go}>{on.length > 1 ? `Make ${on.length} copies` : 'Make a copy'}</button></Modal>
+  const { toast } = useApp(), [on, set] = useState<string[]>([]), [w, setW] = useState(String(e.doc.w)), [h, setH] = useState(String(e.doc.h)), [busy, setBusy] = useState(false)
+  const own = { id: '', name: `${w} × ${h}`, w: Math.round(+w), h: Math.round(+h), dpi: e.doc.dpi }, picked = on.length ? FORMATS.filter(f => on.includes(f.id)) : [own], one = picked[0]
+  const ok = on.length > 0 || (own.w >= 40 && own.h >= 40 && own.w <= 8000 && own.h <= 8000 && (own.w !== e.doc.w || own.h !== e.doc.h))
+  const choose = (id: string) => { const n = on.includes(id) ? on.filter(x => x !== id) : [...on, id], f = FORMATS.find(x => x.id === n[0]); set(n); if (n.length === 1 && f) { setW(String(f.w)); setH(String(f.h)) } }
+  const type = (f: (s: string) => void) => (x: React.ChangeEvent<HTMLInputElement>) => { set([]); f(x.target.value) }
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); onClose() } catch (x) { console.error(x); toast('The size could not be changed.'); setBusy(false) } }
+  const here = () => run(async () => { await e.resize(one.w, one.h, one.dpi); toast('Resized') })
+  const copies = () => run(async () => { await e.flush(); for (const f of picked) { const pages = e.refit(f.w, f.h).map(p => ({ ...p, id: uid() })), d: Doc = { ...e.doc, id: uid(), name: `${e.doc.name}, ${f.name}`, w: f.w, h: f.h, dpi: f.dpi, pages, updated: Date.now() }; d.thumb = await thumb(pages[0], f.w, f.h); await putDoc(d) } toast(picked.length > 1 ? `${picked.length} copies are in your designs` : 'The copy is in your designs') })
+  return <Modal title="Resize" onClose={onClose}><div className="formats">{FORMATS.filter(f => f.w !== e.doc.w || f.h !== e.doc.h).map(f => <button key={f.id} aria-pressed={on.includes(f.id)} onClick={() => choose(f.id)}><i style={{ aspectRatio: `${f.w}/${f.h}`, [f.w > f.h ? 'width' : 'height']: 40 }} />{f.name}</button>)}</div>
+    {on.length < 2 && <div className="inline"><input aria-label="Width in pixels" inputMode="numeric" value={w} onChange={type(setW)} /><span>×</span><input aria-label="Height in pixels" inputMode="numeric" value={h} onChange={type(setH)} /><span>px</span></div>}
+    {on.length > 1 ? <button className="primary wide" disabled={busy} onClick={copies}>Make {on.length} copies</button> : <><button className="primary wide" disabled={!ok || busy} onClick={here}>Resize</button><button className="text" disabled={!ok || busy} onClick={copies}>Make a copy instead</button></>}</Modal>
 }
 function Check({ e, onClose }: { e: Engine; onClose: () => void }) {
   const bg = toHex(e.canvas.backgroundColor), list: [string, string, () => void][] = []
@@ -104,7 +112,7 @@ function Bulk({ e, onOpen, onClose }: { e: Engine; onOpen: (d: Doc) => void; onC
 }
 function History({ e, onClose }: { e: Engine; onClose: () => void }) {
   const [v, set] = useState<Version[] | null>(null); useEffect(() => { versions(e.doc.id).then(set) }, [])
-  return <Modal title="Earlier versions" onClose={onClose}><div className="list">{v?.map(x => <button key={x.id} onClick={async () => { await addVersion(structuredClone({ ...e.doc })); if (x.data.w === e.doc.w && x.data.h === e.doc.h) await e.setPages(x.data.pages, 0); onClose() }}><span>{new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span><kbd>{x.data.pages.length} {x.data.pages.length === 1 ? 'page' : 'pages'}</kbd></button>)}</div>{v?.length === 0 && <p className="empty">None yet.</p>}</Modal>
+  return <Modal title="Earlier versions" onClose={onClose}><div className="list">{v?.map(x => <button key={x.id} onClick={async () => { await addVersion(structuredClone({ ...e.doc })); await e.restore(x.data); onClose() }}><span>{new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span><kbd>{x.data.pages.length} {x.data.pages.length === 1 ? 'page' : 'pages'}</kbd></button>)}</div>{v?.length === 0 && <p className="empty">None yet.</p>}</Modal>
 }
 function Present({ d, at, onClose }: { d: Doc; at: number; onClose: () => void }) {
   const [i, set] = useState(at), box = useRef<HTMLDivElement>(null), go = (n: number) => set(x => Math.max(0, Math.min(d.pages.length - 1, x + n)))

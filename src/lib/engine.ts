@@ -3,9 +3,14 @@ import type { Doc, Obj, Page, PageData, ChartSpec } from './types'
 import { uid } from './types'
 import { assetUrl, dehydrate, hydrate, putAsset, shrink } from './db'
 import { ensureFonts } from './fonts'
-import { snap, type Box } from './layout'
+import { refitPage, snap, type Box } from './layout'
 
-config.configure({ textureSize: 4096 })
+// Sizes are stored precisely, so a block that fills the page still reaches the edge after resizing.
+config.configure({ textureSize: 4096, NUM_FRACTION_DIGITS: 8 })
+/* Fabric draws shapes through a cached bitmap, which softens the edges of page-wide blocks and lets the background show.
+   Rectangles are cheap to draw directly. See-through ones with an outline still need the cache, or the two overlap. */
+const cached = Rect.prototype.shouldCache
+Rect.prototype.shouldCache = function () { return this.needsItsOwnCache() || (!!this.stroke && this.strokeWidth > 0 && this.opacity < 1) ? cached.call(this) : (this.ownCaching = false) }
 FabricObject.ownDefaults.originX = 'left'; FabricObject.ownDefaults.originY = 'top'
 FabricObject.customProperties = ['id', 'name', 'locked', 'anim', 'chart', 'qr', 'curve', 'look']
 Object.assign(FabricObject.ownDefaults, { cornerColor: '#fff', cornerStrokeColor: '#0B6B4F', borderColor: '#0B6B4F', cornerStyle: 'circle', transparentCorners: false, cornerSize: 11, touchCornerSize: 30, borderScaleFactor: 1.5, padding: 0 })
@@ -98,7 +103,7 @@ export class Engine {
 
   /* ---------- pages and history ---------- */
   private toJson() { const { objects, background } = this.canvas.toObject() as any; return dehydrate(JSON.stringify({ objects, background: background ?? '#ffffff' })) }
-  private pack() { return JSON.stringify({ page: this.page, w: this.doc.w, h: this.doc.h, pages: this.doc.pages }) }
+  private pack() { return JSON.stringify({ page: this.page, w: this.doc.w, h: this.doc.h, dpi: this.doc.dpi, pages: this.doc.pages }) }
   private async load(i: number) {
     this.page = Math.max(0, Math.min(i, this.doc.pages.length - 1))
     const json = await hydrate(this.doc.pages[this.page].json); await ensureFonts(json)
@@ -113,7 +118,7 @@ export class Engine {
   beginAi() { if (!this.before) { this.commit(); this.before = this.now } }
   endAi() { this.aiEdits = this.before && this.before !== this.now ? this.aiEdits + 1 : this.aiEdits; if (!this.aiEdits) this.before = null; this.emit() }
   keepAi() { this.before = null; this.aiEdits = 0; this.emit() }
-  async rejectAi() { const b = this.before; this.keepAi(); if (b) { const d = JSON.parse(b); await this.setPages(d.pages, d.page) } }
+  async rejectAi() { const b = this.before; this.keepAi(); if (b) { const d = JSON.parse(b); await this.restore(d, d.page) } }
   picture() { return thumb(this.doc.pages[this.page], this.doc.w, this.doc.h, 1100) }
   commit() {
     if (!this.canvas || this.hold) return
@@ -130,12 +135,23 @@ export class Engine {
   get canUndo() { return this.past.length > 0 } get canRedo() { return this.future.length > 0 }
   private travel(from: string[], to: string[]) { return this.queue(async () => {
     const s = from.pop(); if (!s) return
-    to.push(this.now); this.now = s; const d = JSON.parse(s); this.doc.pages = d.pages; this.doc.w = d.w; this.doc.h = d.h; await this.load(d.page); this.touch(); if (!this.userZoomed) this.fit()
+    to.push(this.now); this.now = s; const d = JSON.parse(s); this.doc.pages = d.pages; const same = this.doc.w === d.w && this.doc.h === d.h; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; await this.load(d.page); this.touch(); if (!same || !this.userZoomed) this.fit()
   }) }
   undo() { return this.travel(this.past, this.future) } redo() { return this.travel(this.future, this.past) }
   goto(i: number) { return this.queue(async () => { this.endText(); if (i !== this.page) { await this.load(i); this.now = this.pack() } }) }
   private endText() { const a = this.canvas.getActiveObject(); if (a instanceof IText && a.isEditing) a.exitEditing() }
   setPages(pages: Page[], at = this.page) { return this.queue(async () => { this.endText(); this.doc.pages = pages; await this.load(at); this.record() }) }
+  /** Put back pages together with the size they were made for. */
+  restore(d: Pick<Doc, 'pages' | 'w' | 'h' | 'dpi'>, at = 0) { return this.queue(async () => { this.endText(); this.doc.pages = d.pages; this.doc.w = d.w; this.doc.h = d.h; this.doc.dpi = d.dpi; await this.load(at); this.record(); this.fit() }) }
+  /** Every page, laid out again for another size. */
+  refit(w: number, h: number): Page[] { return this.doc.pages.map(p => ({ ...p, json: JSON.stringify(refitPage(JSON.parse(p.json), this.doc.w, this.doc.h, w, h)) })) }
+  async resize(w: number, h: number, dpi = this.doc.dpi) { await this.queue(async () => this.endText()); return this.restore({ pages: this.refit(w, h), w, h, dpi }, this.page) }
+  /** Type an exact size. Pictures and groups keep their proportions, plain shapes stretch. */
+  sizeTo(side: 'w' | 'h', n: number, keep: boolean) {
+    const o = this.active; if (!o || o.locked) return; const c = o.getCenterPoint(), k = n / (side === 'w' ? o.getScaledWidth() : o.getScaledHeight())
+    if (keep || side === 'w') o.scaleX *= k; if (keep || side === 'h') o.scaleY *= k
+    o.setPositionByOrigin(c, 'center', 'center'); o.setCoords(); this.commit()
+  }
   addPage(p = newPage()) { const a = [...this.doc.pages]; a.splice(this.page + 1, 0, p); return this.setPages(a, this.page + 1) }
   copyPage() { return this.addPage({ ...this.doc.pages[this.page], id: uid() }) }
   dropPage(i = this.page) { return this.doc.pages.length > 1 ? this.setPages(this.doc.pages.filter((_, n) => n !== i), Math.max(0, i - 1)) : this.setPages([newPage()], 0) }

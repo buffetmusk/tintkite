@@ -6,6 +6,7 @@ import { colorsOf } from '../lib/layout'
 import { cutout } from '../lib/cutout'
 import { getAsset, dehydrate } from '../lib/db'
 import { FontPick } from './FontPick'
+import { MASKS } from '../lib/frames'
 import { filmstrip, MAX_SECONDS } from '../lib/video'
 import { lasts, lines } from '../lib/cuts'
 import { listen } from '../lib/video'
@@ -57,9 +58,11 @@ function PhotoSet({ e, o }: { e: Engine; o: any }) {
     // The person may have changed page or undone something meanwhile, so find the live picture again.
     await e.goto(home); await e.replaceImage(e.objects.find(x => x.id === o.id) as any, done, true); toast('Background removed') } catch (x: any) { console.error(x); toast(navigator.onLine ? 'The background could not be removed.' : 'The first cut-out needs the internet.') } setBusy(false) }
   const S = (k: string, l: string, min: number, max: number, step = 0.02) => <Slide label={l} min={min} max={max} step={step} value={t[k] ?? 0} onChange={v => e.filter(o, { ...t, [k]: v }, false)} onDone={done} />
+  const shape = <label className="row"><span>Frame</span><select value={o.look?.mask ?? 'none'} onChange={x => e.mask(o, x.target.value)}>{MASKS.map(k => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>
+  if (o.look?.empty) return <><section><button className="big" disabled={!!o.locked} onClick={() => e.onFill?.()}>Add photo or video</button></section><section>{shape}</section></>
   return <>{o.clip ? o.clip.sound && <section><Slide label="Volume" min={0} max={100} value={Math.round(o.clip.volume * 100)} onChange={v => e.setVolume(o, v / 100, false)} onDone={done} /></section> : <section><button className="big" disabled={busy} onClick={cut}>{busy ? 'Working' : 'Remove background'}</button><button className="text" onClick={async () => { const [f] = await pick('image/*'); if (f) e.replaceImage(o, f).catch(() => toast('That file could not be opened.')) }}>Swap picture</button></section>}
     <section><Row label="Crop"><button className="mini" disabled={!!o.locked} onClick={() => e.onCrop?.()}>Crop</button></Row>
-      <label className="row"><span>Frame</span><select value={o.look?.mask ?? 'none'} onChange={x => e.mask(o, x.target.value)}>{['none', 'rounded', 'circle', 'arch'].map(k => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select></label>{e.doc.pages.length === 1 && (Math.abs(o.getBoundingRect().width - e.doc.w) > 1 || Math.abs(o.getBoundingRect().height - e.doc.h) > 1) && <button className="mini" onClick={() => e.fitPage()}>Fit page to {o.clip ? 'video' : 'picture'}</button>}</section>
+      {shape}{e.doc.pages.length === 1 && (Math.abs(o.getBoundingRect().width - e.doc.w) > 1 || Math.abs(o.getBoundingRect().height - e.doc.h) > 1) && <button className="mini" onClick={() => e.fitPage()}>Fit page to {o.clip ? 'video' : 'picture'}</button>}</section>
     <section><label className="row"><span>Look</span><select value={LOOKS.find(l => JSON.stringify(l[1]) === JSON.stringify(t))?.[0] ?? 'Custom'} onChange={x => e.filter(o, LOOKS.find(l => l[0] === x.target.value)?.[1] ?? t)}>{LOOKS.map(l => <option key={l[0]}>{l[0]}</option>)}<option disabled>Custom</option></select></label><details><summary>Adjust</summary>{S('brightness', 'Light', -0.6, 0.6)}{S('contrast', 'Contrast', -0.6, 0.6)}{S('saturation', 'Colour', -1, 1)}{S('hue', 'Hue', -1, 1)}{S('blur', 'Blur', 0, 1)}{S('noise', 'Grain', 0, 200, 5)}{S('pixelate', 'Pixels', 0, 60, 2)}</details></section></>
 }
 /** The wording of captions, line by line. Clearing a line removes it. */

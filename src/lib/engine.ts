@@ -7,6 +7,7 @@ import { ensureFonts } from './fonts'
 import { frames, importMusic, importVideo, isAudio, isVideo, listen, Live, loudness, posterAt } from './video'
 import { refitPage, snap, type Box } from './layout'
 import type { Area } from './crop'
+import { blankPicture, OUTLINES } from './frames'
 
 // Sizes are stored precisely, so a block that fills the page still reaches the edge after resizing.
 config.configure({ textureSize: 4096, NUM_FRACTION_DIGITS: 8 })
@@ -59,8 +60,8 @@ export class Engine {
     c.on('mouse:up', () => { this.guides = { x: null, y: null }; c.requestRenderAll() })
     c.on('after:render', () => this.drawGuides())
     for (const ev of ['selection:created', 'selection:updated', 'selection:cleared', 'object:scaling', 'object:rotating', 'text:editing:entered'] as const) c.on(ev, () => this.emit())
-    c.on('mouse:dblclick', e => { const o = e.target as FO; if (o && isImage(o) && !o.locked) { this.select([o]); this.onCrop?.() } })
-    c.on('object:modified', () => this.commit()); c.on('text:editing:exited', () => this.commit()); c.on('text:changed', () => this.emit())
+    c.on('mouse:dblclick', e => { const o = e.target as FO; if (o && isImage(o) && !o.locked) { this.select([o]); o.look?.empty ? this.onFill?.() : this.onCrop?.() } })
+    c.on('object:modified', e => { const f = this.over, o = e.target as any; this.over = null; if (f && isImage(o)) this.pour(o, f).catch(() => this.commit()); else this.commit() }); c.on('text:editing:exited', () => this.commit()); c.on('text:changed', () => this.emit())
     c.on('path:created', (e: any) => { e.path.set({ id: uid(), name: 'Drawing' }); this.commit() })
     this.ro = new ResizeObserver(() => { c.setDimensions({ width: stage.clientWidth, height: stage.clientHeight }); this.userZoomed ? c.requestRenderAll() : this.fit() }); this.ro.observe(stage)
     this.gestures(); await this.load(0); this.now = this.pack(); this.fit()
@@ -95,6 +96,7 @@ export class Engine {
     on('touchend', (e: TouchEvent) => { if (e.touches.length < 2) last = null }, { capture: true })
   }
   private onMove(o: FO, e: MouseEvent) {
+    this.over = null; if (isImage(o) && !o.look?.frame && 'clientX' in e) { const f = this.frameAt(e.clientX, e.clientY); if (f?.look.empty) { this.over = f; this.guides = { x: null, y: null }; return } }
     if (e?.altKey) { this.guides = { x: null, y: null }; return }
     o.setCoords()
     const b = (x: FabricObject): Box => { const r = x.getBoundingRect(); return { l: r.left, t: r.top, w: r.width, h: r.height } }, mine = new Set(this.selection)
@@ -102,6 +104,7 @@ export class Engine {
     o.set({ left: o.left + r.dx, top: o.top + r.dy }); o.setCoords(); this.guides = { x: r.x, y: r.y }
   }
   private drawGuides() {
+    if (this.over) { const b = this.over.getBoundingRect(), v = this.canvas.viewportTransform, k = this.canvas.getRetinaScaling(), g = this.canvas.getContext(); g.save(); g.setTransform(k, 0, 0, k, 0, 0); g.strokeStyle = '#0B6B4F'; g.lineWidth = 4; g.strokeRect(b.left * v[0] + v[4], b.top * v[3] + v[5], b.width * v[0], b.height * v[3]); g.restore() }
     const { x, y } = this.guides; if (x === null && y === null) return
     const g = this.canvas.getContext(), v = this.canvas.viewportTransform, k = this.canvas.getRetinaScaling()
     g.save(); g.setTransform(k, 0, 0, k, 0, 0); g.strokeStyle = '#E5573F'; g.lineWidth = 1; g.beginPath()
@@ -210,7 +213,37 @@ export class Engine {
     if (b.type === 'image/svg+xml') return this.addSvg(await b.text(), 'Graphic', 5)
     return this.addAsset(await putAsset(await shrink(b)), meta)
   }
+  /* ---------- frames ---------- */
+  onFill: (() => void) | null = null
+  private over: (FabricImage & Obj) | null = null
+  /** An empty shape waiting for a photo. */
+  async addFrame(name: string, ratio: number, kind: string) {
+    const im = (await FabricImage.fromURL(await assetUrl(await blankPicture(ratio)))) as FabricImage & Obj; im.set({ name: name + ' frame', look: { frame: true, empty: true } } as any)
+    im.scale((this.unit * 4.5) / Math.max(im.width, im.height)); if (kind !== 'none') this.mask(im, kind, false); return this.put(im as any)
+  }
+  /** The frame under a point of the window, topmost first. */
+  frameAt(x: number, y: number) {
+    const r = this.stage.getBoundingClientRect(), v = this.canvas.viewportTransform, X = (x - r.left - v[4]) / v[0], Y = (y - r.top - v[5]) / v[3]
+    return [...this.objects].reverse().find(o => { if (!isImage(o) || !o.look?.frame || o.locked || !o.visible) return false; const b = o.getBoundingRect(); return X >= b.left && X <= b.left + b.width && Y >= b.top && Y <= b.top + b.height }) as (FabricImage & Obj) | undefined
+  }
+  /** Put a picture or video in a frame, covering it from edge to edge. */
+  async fill(o: FabricImage & Obj, url: string, meta: Obj = {}) {
+    if (this.live?.o === o) this.stop(); const w = o.width, h = o.height; await o.setSrc(url); if (!this.objects.includes(o)) return o
+    this.cover(o, w, h); o.set({ clip: undefined, name: 'Photo', ...meta, look: { ...o.look, ...meta.look, empty: undefined }, dirty: true } as any); o.applyFilters(); o.setCoords(); this.commit(); this.select([o]); return o
+  }
+  private cover(o: FabricImage & Obj, w: number, h: number) {
+    const n = o.getOriginalSize(), k = Math.min(n.width / w, n.height / h); o.set({ width: w * k, height: h * k, cropX: (n.width - w * k) / 2, cropY: (n.height - h * k) / 2, scaleX: o.scaleX / k, scaleY: o.scaleY / k }); if (o.clipPath) this.mask(o, o.look?.mask ?? 'none', false)
+  }
+  /** A picture already on the page, dropped on a frame. */
+  private async pour(o: FabricImage & Obj, f: FabricImage & Obj) {
+    if (this.live?.o === o) this.stop(); const url = o.clip?.poster ?? o.getSrc(), filters = o.filters; this.canvas.discardActiveObject(); this.canvas.remove(o); f.filters = filters
+    await this.fill(f, url, { name: o.name, clip: o.clip, look: { tune: o.look?.tune } })
+  }
+  /** Files dropped on a frame go inside it. */
+  async drop(f: File, x: number, y: number) { const o = this.frameAt(x, y); if (o) this.select([o]); this.into = o ?? null; try { return await this.addFile(f) } finally { this.into = null } }
+  private into: (FabricImage & Obj) | null = null
   async addAsset(id: string, meta: Obj = {}) {
+    const a = this.active as any, f = this.into ?? (a && isImage(a) && a.look?.empty && !a.locked ? a : null); if (f) return this.fill(f, await assetUrl(id), meta)
     const im = await FabricImage.fromURL(await assetUrl(id)); im.set({ name: 'Photo', ...meta } as any)
     im.scale(Math.min((this.doc.w * 0.7) / im.width, (this.doc.h * 0.7) / im.height)); return this.put(im as any)
   }
@@ -281,7 +314,8 @@ export class Engine {
     const id = await putAsset(await shrink(b)), w = o.width, h = o.height, cx = o.cropX, cy = o.cropY, old = o.getOriginalSize()
     await o.setSrc(await assetUrl(id)); const n = o.getOriginalSize()
     if (keepCrop) { const kx = n.width / old.width, ky = n.height / old.height; o.set({ width: w * kx, height: h * ky, cropX: cx * kx, cropY: cy * ky, scaleX: o.scaleX / kx, scaleY: o.scaleY / ky }) }
-    else { const k = Math.min(n.width / w, n.height / h); o.set({ width: w * k, height: h * k, cropX: (n.width - w * k) / 2, cropY: (n.height - h * k) / 2, scaleX: o.scaleX / k, scaleY: o.scaleY / k }) ; if (o.clipPath) this.mask(o, o.look?.mask ?? 'none', false) }
+    else this.cover(o, w, h)
+    if (o.look?.empty) o.set({ look: { ...o.look, empty: undefined }, name: 'Photo' } as any)
     o.applyFilters(); o.setCoords(); this.commit()
   }
   onCrop: (() => void) | null = null
@@ -297,6 +331,8 @@ export class Engine {
     if (kind === 'rounded') c = new Rect({ ...at, width: w, height: h, rx: m * 0.12, ry: m * 0.12, strokeWidth: 0 })
     if (kind === 'circle') c = new Circle({ left: -m / 2, top: -m / 2, radius: m / 2, strokeWidth: 0 })
     if (kind === 'arch') c = new Path(`M 0 ${h} L 0 ${m / 2} A ${w / 2} ${m / 2} 0 0 1 ${w} ${m / 2} L ${w} ${h} Z`, { ...at, strokeWidth: 0 })
+    if (kind === 'pill') c = new Rect({ ...at, width: w, height: h, rx: m / 2, ry: m / 2, strokeWidth: 0 })
+    if (OUTLINES[kind]) { c = new Path(OUTLINES[kind], { strokeWidth: 0 }); c.set({ ...at, scaleX: w / c.width, scaleY: h / c.height }) }
     o.set({ clipPath: c, look: { ...o.look, mask: kind }, dirty: true }); if (done) this.commit()
   }
   filter(o: FabricImage & Obj, v: Obj, done = true) {

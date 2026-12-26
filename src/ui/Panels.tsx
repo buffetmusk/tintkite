@@ -4,6 +4,7 @@ import { TEMPLATES, TEMPLATE_TAGS, PALETTES, type Template } from '../lib/templa
 import { colorsOf, paletteMap, parseCsv, refitPage, swapColors } from '../lib/layout'
 import { addFont, label } from '../lib/fonts'
 import { FontPick } from './FontPick'
+import { FRAMES } from '../lib/frames'
 import { assetUrl } from '../lib/db'
 import { X } from 'lucide-react'
 import type { ChartKind } from '../lib/types'
@@ -37,6 +38,7 @@ export function Photos({ e, close }: P) {
   const use = async (p: any) => { setBusy(true); try { let b: Blob | undefined; for (const u of [p.url, `https://api.openverse.org/v1/images/${p.id}/thumb/?full_size=true`, p.thumbnail]) { try { const r = await fetch(u); if (r.ok) { b = await r.blob(); if (b.type.startsWith('image/')) break; b = undefined } } catch {} } if (!b) throw 0; await e.addImage(b, { name: (p.title || 'Photo').slice(0, 40) }); close() } catch { toast('That photo could not be loaded.') } setBusy(false) }
   return <><button className="big" onClick={async () => { for (const f of await pick('image/*,video/*', true)) try { await e.addFile(f) } catch (y: any) { toast(isVideo(f) && y?.message ? y.message : `${f.name} could not be opened.`) } close() }}>Upload photo or video</button>
     <form onSubmit={x => { x.preventDefault(); search() }}><input type="search" enterKeyHint="search" placeholder="Search free photos" aria-label="Search free photos" value={q} onChange={x => setQ(x.target.value)} /></form>
+    {!res && <><h3>Frames</h3><div className="shapes">{FRAMES.map(([n, r, k, d]) => <button key={n} aria-label={n + ' frame'} title={n} onClick={() => { e.addFrame(n, r, k); close() }}><svg viewBox="0 0 100 100"><path d={d} /></svg></button>)}</div></>}
     <div className={'photos' + (busy ? ' busy' : '')}>{res?.map(p => <button key={p.id} disabled={busy} aria-label={p.title} onClick={() => use(p)}><img crossOrigin="anonymous" src={preview(p)} alt="" loading="lazy" onError={x => { const i = x.currentTarget; if (i.src !== p.url) i.src = p.url; else i.parentElement!.style.display = 'none' }} /></button>)}</div>{res?.length === 0 && <p className="empty">No photos found.</p>}{res && res.length > 0 && <p className="hint">Public domain, via Openverse</p>}</>
 }
 export function DataPanel({ e, close }: P) {

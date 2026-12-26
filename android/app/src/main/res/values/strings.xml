@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Canwow</string>
-    <string name="title_activity_main">Canwow</string>
-    <string name="package_name">app.canwow.studio</string>
-    <string name="custom_url_scheme">app.canwow.studio</string>
+    <string name="app_name">Tintkite</string>
+    <string name="title_activity_main">Tintkite</string>
+    <string name="package_name">app.tintkite.studio</string>
+    <string name="custom_url_scheme">app.tintkite.studio</string>
 </resources>

@@ -24,6 +24,6 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   const r = useRef<HTMLDialogElement>(null); useEffect(() => { const d = r.current!; if (!d.open) d.showModal() }, [])
   return <dialog ref={r} className={wide ? 'wide' : ''} aria-label={title} onClose={onClose} onClick={e => { if (e.target === r.current) onClose() }}><div className="modal"><header><h2>{title}</h2><button type="button" className="text" onClick={onClose}>Close</button></header>{children}</div></dialog>
 }
-/** Android hides files whose extension it does not know, .canwow included, so there it offers every file and the reader checks. */
+/** Android hides files whose extension it does not know, .tintkite included, so there it offers every file and the reader checks. */
 export function pick(accept: string, multiple = false): Promise<File[]> { if (android && accept.startsWith('.')) accept = '*/*'; return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => res([...(i.files ?? [])]); i.oncancel = () => res([]); i.click() }) }
 export const Seg = ({ options, value, onPick, label }: { options: string[]; value: string; onPick: (s: string) => void; label: string }) => <div className="seg" role="group" aria-label={label}>{options.map(o => <button type="button" key={o} aria-pressed={o === value} onClick={() => onPick(o)}>{o[0].toUpperCase() + o.slice(1)}</button>)}</div>

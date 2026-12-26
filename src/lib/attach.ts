@@ -31,14 +31,14 @@ export async function attach(f: File): Promise<Attached[]> {
   const bad = () => { throw new Error(`${f.name} could not be read.`) }
   if (x === 'docx') return [{ id: id(), name: f.name, kind: 'text', text: clip(await office(f, /^word\/document\.xml$/).catch(bad)) }]
   if (x === 'pptx') return [{ id: id(), name: f.name, kind: 'text', text: clip(await office(f, /^ppt\/slides\/slide\d+\.xml$/).catch(bad)) }]
-  if (f.size > 5e6) throw new Error(`Canwow cannot read ${f.name}.`)
-  const t = await f.text(); if (t.includes('\0') || t.includes('\ufffd')) throw new Error(`Canwow cannot read ${f.name}. Save it as a PDF first.`)
+  if (f.size > 5e6) throw new Error(`Tintkite cannot read ${f.name}.`)
+  const t = await f.text(); if (t.includes('\0') || t.includes('\ufffd')) throw new Error(`Tintkite cannot read ${f.name}. Save it as a PDF first.`)
   return [{ id: id(), name: f.name, kind: 'text', text: clip(/^html?$/.test(x) ? page(t, 'https://localhost/').text : t) }]
 }
 /* ---------- links ---------- */
 export const linksIn = (s: string) => [...new Set([...s.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)].map(m => m[0].replace(/[.,;:!?)\]]+$/, '')))].slice(0, 4)
 async function get(url: string): Promise<{ type: string; data: Blob; url: string }> {
-  const d = (window as any).canwowDesktop
+  const d = (window as any).tintkiteDesktop
   if (d) { const r = await d.link(url); if (r.error) throw new Error(r.error); return { type: r.type, data: new Blob([r.data], { type: r.type }), url: r.url } }
   if (android) { const { CapacitorHttp } = await import('@capacitor/core'), r = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 15000, readTimeout: 15000 }); if (r.status >= 400) throw new Error('That page did not open'); const type = String(Object.entries(r.headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '').split(';')[0]; return { type, data: new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))], { type }), url: r.url || url } }
   const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) throw new Error('That page did not open'); const type = (r.headers.get('content-type') ?? '').split(';')[0]; return { type, data: new Blob([await r.arrayBuffer()], { type }), url: r.url || url }

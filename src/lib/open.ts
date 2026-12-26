@@ -5,8 +5,8 @@ import { assetUrl, dehydrate, putAsset, shrink } from './db'
 import { newPage, thumb } from './engine'
 import { unpackDoc } from './export'
 import { importVideo, isVideo } from './video'
-/** Everything Canwow can open from the person's own device. Starts with a dot so Android offers every file. */
-export const OPENS = '.canwow,.daub,.pdf,.svg,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.mp4,.mov,.webm,.mkv,.m4v,image/*,video/*,application/pdf,application/json'
+/** Everything Tintkite can open from the person's own device. Starts with a dot so Android offers every file. */
+export const OPENS = '.tintkite,.canwow,.daub,.pdf,.svg,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.mp4,.mov,.webm,.mkv,.m4v,image/*,video/*,application/pdf,application/json'
 const MAX_PAGES = 100
 const title = (f: File) => f.name.replace(/\.[^.]+$/, '').trim() || 'Untitled'
 const plain = (o: FabricObject, more: Obj = {}) => JSON.parse(dehydrate(JSON.stringify({ ...o.toObject(), id: uid(), ...more }))) as Obj
@@ -16,7 +16,7 @@ async function picture(b: Blob, name: string, max: number) { const im = await Fa
 /** Turn a file into a design. Photos open at their own size; PDF pages become pictures to design on top of. */
 export async function openFile(f: File, tick: (s: string) => void = () => {}): Promise<Doc> {
   const x = f.name.split('.').pop()!.toLowerCase(), t = f.type
-  if (x === 'canwow' || x === 'daub' || x === 'json') return unpackDoc(f)
+  if (x === 'tintkite' || x === 'canwow' || x === 'daub' || x === 'json') return unpackDoc(f)
   if (x === 'pdf' || t === 'application/pdf') return openPdf(f, tick)
   if (x === 'svg' || t === 'image/svg+xml') return openSvg(f)
   if (isVideo(f)) {
@@ -27,7 +27,7 @@ export async function openFile(f: File, tick: (s: string) => void = () => {}): P
     let im: FabricImage; try { im = await picture(f, 'Photo', 4096) } catch { throw new Error(/^(hei[cf]|tiff?)$/.test(x) ? 'Save this photo as JPG or PNG first.' : 'This picture could not be read.') }
     return finish(title(f), im.width, im.height, 96, [newPage({ objects: [plain(im)], background: '#ffffff' })])
   }
-  throw new Error('Canwow opens photos, videos, SVG, PDF and Canwow files.')
+  throw new Error('Tintkite opens photos, videos, SVG, PDF and Tintkite files.')
 }
 async function openSvg(f: File) {
   const r = await loadSVGFromString(await f.text()).catch(() => null), objs = (r?.objects.filter(Boolean) ?? []) as FabricObject[]; if (!r || !objs.length) throw new Error('This SVG has nothing to draw.')
@@ -45,7 +45,7 @@ async function openPdf(f: File, tick: (s: string) => void) {
   const task = await loadPdf(f)
   try {
     const pdf = await task.promise.catch((e: any) => { throw new Error(e?.name === 'PasswordException' ? 'This PDF has a password. Save a copy without one first.' : 'This PDF could not be read.') })
-    if (pdf.numPages > MAX_PAGES) throw new Error(`This PDF has ${pdf.numPages} pages. Canwow opens up to ${MAX_PAGES}.`)
+    if (pdf.numPages > MAX_PAGES) throw new Error(`This PDF has ${pdf.numPages} pages. Tintkite opens up to ${MAX_PAGES}.`)
     const one = (await pdf.getPage(1)).getViewport({ scale: 1 }), k = Math.min(300 / 72, 2600 / Math.max(one.width, one.height)), W = Math.round(one.width * k), H = Math.round(one.height * k), pages: Page[] = []
     for (let i = 1; i <= pdf.numPages; i++) {
       tick(`Opening page ${i} of ${pdf.numPages}`)

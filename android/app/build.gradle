@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "app.canwow.studio"
+    namespace = "app.tintkite.studio"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.canwow.studio"
+        applicationId "app.tintkite.studio"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "0.1.0"

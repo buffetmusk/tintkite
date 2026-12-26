@@ -1,4 +1,4 @@
-package app.canwow.studio;
+package app.tintkite.studio;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

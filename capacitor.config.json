@@ -1,6 +1,6 @@
 {
-  "appId": "app.canwow.studio",
-  "appName": "Canwow",
+  "appId": "app.tintkite.studio",
+  "appName": "Tintkite",
   "webDir": "dist",
   "backgroundColor": "#ffffff",
   "plugins": { "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" } }

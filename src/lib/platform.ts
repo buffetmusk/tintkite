@@ -11,4 +11,4 @@ export function goBack() {
   return screen.back?.() ?? false
 }
 if (android) import('@capacitor/app').then(({ App }) => App.addListener('backButton', () => { if (!goBack()) App.minimizeApp() }))
-;(window as any).canwowBack = goBack
+;(window as any).tintkiteBack = goBack

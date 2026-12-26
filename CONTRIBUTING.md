@@ -1,6 +1,6 @@
 # Contributing
 
-Canwow is free and stays free: no paid tier, watermark or locked feature.
+Tintkite is free and stays free: no paid tier, watermark or locked feature.
 
 1. `npm install`, then `npm run dev`.
 2. Before a pull request: `npm test`, `npm run build` and `npm run e2e`. If you touched AI or `electron/`, also run `node e2e/ai.mjs`.

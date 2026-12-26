@@ -1,6 +1,6 @@
 {
-  "appId": "app.canwow.studio",
-  "productName": "Canwow",
+  "appId": "app.tintkite.studio",
+  "productName": "Tintkite",
   "directories": {
     "output": "release",
     "buildResources": "build"
@@ -23,8 +23,8 @@
     "icon": "build/icon.png",
     "fileAssociations": [
       {
-        "ext": "canwow",
-        "name": "Canwow design",
+        "ext": ["tintkite", "canwow"],
+        "name": "Tintkite design",
         "role": "Editor"
       }
     ]
@@ -33,7 +33,7 @@
     "oneClick": false,
     "perMachine": false,
     "allowToChangeInstallationDirectory": true,
-    "artifactName": "Canwow-Setup-${version}.${ext}"
+    "artifactName": "Tintkite-Setup-${version}.${ext}"
   },
   "npmRebuild": false,
   "electronLanguages": [
@@ -48,11 +48,11 @@
     "category": "public.app-category.graphics-design",
     "identity": "-",
     "hardenedRuntime": false,
-    "artifactName": "Canwow-${version}-${arch}.${ext}",
+    "artifactName": "Tintkite-${version}-${arch}.${ext}",
     "fileAssociations": [
       {
-        "ext": "canwow",
-        "name": "Canwow design",
+        "ext": ["tintkite", "canwow"],
+        "name": "Tintkite design",
         "role": "Editor",
         "rank": "Owner"
       },

@@ -1,9 +1,9 @@
 {
-  "name": "canwow",
-  "productName": "Canwow",
+  "name": "tintkite",
+  "productName": "Tintkite",
   "version": "0.1.0",
   "description": "Free, offline design studio for Windows, Mac and Android",
-  "author": "Canwow",
+  "author": "Tintkite",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",

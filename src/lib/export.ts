@@ -5,7 +5,7 @@ import { assetIdsIn, getAsset, putAsset, toDataUrl } from './db'
 import { toHex } from './layout'
 import { uid } from './types'
 import { android } from './platform'
-export type Kind = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg' | 'pptx' | 'mp4' | 'gif' | 'canwow'
+export type Kind = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg' | 'pptx' | 'mp4' | 'gif' | 'tintkite'
 export interface Opts { scale: number; transparent: boolean; bleed: boolean; quality: number; pages: number[] }
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'design'
 /** Android's share sheet often has no "save", so the file is kept in Documents as well. Returns where it went, if there is something to say. */
@@ -15,9 +15,9 @@ export async function deliver(b: Blob, name: string): Promise<string | void> {
     // Written in pieces: a video sent across in one go can run a phone out of memory. Three bytes make four letters, so each piece stands alone.
     const STEP = 3 * 2 ** 20, piece = async (i: number) => (await toDataUrl(b.slice(i, i + STEP))).split(',')[1] ?? ''
     const { uri } = await Filesystem.writeFile({ path: name, data: await piece(0), directory: Directory.Cache }); for (let i = STEP; i < b.size; i += STEP) await Filesystem.appendFile({ path: name, data: await piece(i), directory: Directory.Cache })
-    await Filesystem.mkdir({ path: 'Canwow', directory: Directory.Documents, recursive: true }).catch(() => {})
-    const kept = await Filesystem.copy({ from: name, directory: Directory.Cache, to: 'Canwow/' + name, toDirectory: Directory.Documents }).then(() => true, () => false)
-    await Share.share({ title: name, files: [uri] }).catch(e => { if (!/cancel/i.test(String(e?.message))) throw e }); return kept ? 'Saved in Documents, Canwow' : undefined
+    await Filesystem.mkdir({ path: 'Tintkite', directory: Directory.Documents, recursive: true }).catch(() => {})
+    const kept = await Filesystem.copy({ from: name, directory: Directory.Cache, to: 'Tintkite/' + name, toDirectory: Directory.Documents }).then(() => true, () => false)
+    await Share.share({ title: name, files: [uri] }).catch(e => { if (!/cancel/i.test(String(e?.message))) throw e }); return kept ? 'Saved in Documents, Tintkite' : undefined
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
@@ -33,7 +33,7 @@ async function many(files: [string, Blob][], name: string) {
 }
 export async function exportDoc(d: Doc, kind: Kind, o: Opts, tick: (n: number) => void) {
   const pages = o.pages.map(i => d.pages[i]), name = clean(d.name), nm = (i: number, x: string) => pages.length > 1 ? `${name} ${i + 1}.${x}` : `${name}.${x}`
-  if (kind === 'canwow') return deliver(await packDoc(d), name + '.canwow')
+  if (kind === 'tintkite') return deliver(await packDoc(d), name + '.tintkite')
   if (kind === 'png' || kind === 'jpg' || kind === 'webp') {
     const out: [string, Blob][] = []; for (const [i, p] of pages.entries()) { out.push([nm(i, kind), await raster(p, d, o.scale, kind === 'jpg' ? 'image/jpeg' : 'image/' + kind, o.quality, o.transparent && kind !== 'jpg')]); tick((i + 1) / pages.length) } return many(out, name)
   }
@@ -88,11 +88,11 @@ export async function exportDoc(d: Doc, kind: Kind, o: Opts, tick: (n: number) =
 function clipsIn(p: Page): Clip[] { const walk = (l: Obj[]): Clip[] => l.flatMap(o => [...(o.clip ? [o.clip as Clip] : []), ...walk(o.objects ?? [])]); return walk(JSON.parse(p.json).objects) }
 export async function packDoc(d: Doc) {
   const assets: Record<string, string> = {}; let size = 0; for (const id of assetIdsIn(JSON.stringify([d.pages, d.music ?? null]))) { const b = await getAsset(id); if (!b) continue; if ((size += b.size) > 300e6) throw new Error('This design has too much video for one backup file'); assets[id] = await toDataUrl(b) }
-  return new Blob([JSON.stringify({ canwow: 1, doc: d, assets })], { type: 'application/json' })
+  return new Blob([JSON.stringify({ tintkite: 1, doc: d, assets })], { type: 'application/json' })
 }
 export async function unpackDoc(f: Blob): Promise<Doc> {
-  let x: any; try { x = JSON.parse(await f.text()) } catch { throw new Error('This is not a Canwow file') }
-  if ((x?.canwow ?? x?.daub) !== 1 || !Array.isArray(x.doc?.pages) || !x.doc.pages.length) throw new Error('This is not a Canwow file')
+  let x: any; try { x = JSON.parse(await f.text()) } catch { throw new Error('This is not a Tintkite file') }
+  if ((x?.tintkite ?? x?.canwow ?? x?.daub) !== 1 || !Array.isArray(x.doc?.pages) || !x.doc.pages.length) throw new Error('This is not a Tintkite file')
   let body = JSON.stringify({ pages: x.doc.pages, music: x.doc.music })
   for (const [id, u] of Object.entries(x.assets ?? {})) { if (!/^[a-z0-9]+$/.test(id) || !/^data:(image|video|audio)\//.test(String(u))) continue; const n = await putAsset(await (await fetch(u as string)).blob()); body = body.replaceAll('asset:' + id, 'asset:' + n) }
   return { ...x.doc, id: uid(), updated: Date.now(), ...JSON.parse(body) }

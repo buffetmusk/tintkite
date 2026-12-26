@@ -1,4 +1,4 @@
-Canwow is MIT licensed. It includes these open-source packages.
+Tintkite is MIT licensed. It includes these open-source packages.
 
 @anthropic-ai/sdk 1.25.0
 Licence: Apache-2.0

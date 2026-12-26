@@ -1,6 +1,7 @@
 import { openDB } from 'idb'
 import type { Brand, Doc } from './types'
 import { uid } from './types'
+// Named after the app's first name. Renaming it would hide everyone's saved designs.
 const db = openDB('canwow', 1, { upgrade(d) {
   d.createObjectStore('docs', { keyPath: 'id' }); d.createObjectStore('assets'); d.createObjectStore('kv')
   d.createObjectStore('versions', { keyPath: 'id' }).createIndex('doc', 'doc')
@@ -51,8 +52,8 @@ export async function shrink(b: Blob, max = 3600): Promise<Blob> {
 export async function sweep() {
   // Another open window may still hold pictures it can undo back to, so only clear when this is the only one.
   if (!navigator.locks) return
-  await navigator.locks.request('canwow', { ifAvailable: true }, l => (l ? clear() : undefined))
-  navigator.locks.request('canwow', { mode: 'shared' }, () => new Promise(() => {}))
+  await navigator.locks.request('tintkite', { ifAvailable: true }, l => (l ? clear() : undefined))
+  navigator.locks.request('tintkite', { mode: 'shared' }, () => new Promise(() => {}))
 }
 async function clear() {
   const d = await db, used = new Set([...assetIdsIn(JSON.stringify([await d.getAll('docs'), await d.getAll('versions')])), ...(await kv.get('brand', DEFAULT_BRAND)).logos])

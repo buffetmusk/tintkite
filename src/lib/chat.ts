@@ -2,7 +2,7 @@ import { brief, type Attached } from './attach'
 import { GUIDE, host, runTool, TOOLS } from './ai'
 export type Provider = 'Claude' | 'ChatGPT' | 'Gemini'
 interface Desk { files: { take(): Promise<{ name: string; data: Uint8Array }[]>; onNew(f: () => void): void }; ai: { info(): Promise<{ url: string; token: string; error?: string; client: string; chatgpt: string }>; tools(t: any): void; onCall(f: (n: string, a: any) => Promise<any>): void; onStatus(f: () => void): void; signIn(): Promise<string>; signOut(): Promise<string>; respond(body: any): Promise<any>; claude(): Promise<'ready' | 'signedout' | 'missing'>; claudeSignIn(): Promise<'ready' | 'signedout' | 'missing'>; claudeSend(q: { content: any[]; session?: string }): Promise<{ text?: string; error?: string; session?: string }>; claudeStop(): Promise<void>; getKey(p: string): Promise<string>; setKey(p: string, k: string): Promise<void> } }
-export const desk = (window as any).canwowDesktop as Desk | undefined
+export const desk = (window as any).tintkiteDesktop as Desk | undefined
 /* On Windows keys sit in the system's encrypted store. Elsewhere they last until the app closes and are never written down. */
 const session = new Map<string, string>()
 export const getKey = async (p: Provider) => (desk ? desk.ai.getKey(p) : session.get(p) ?? '')

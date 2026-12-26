@@ -120,7 +120,7 @@ export function listen(src: string): Heard {
     const had = await kv.get<Said[] | null>('said:' + id, null); if (had) return had
     const pcm = await voice(src), w = (ear ??= new Worker(new URL('./listen.worker.ts', import.meta.url), { type: 'module' }))
     const words = await new Promise<Said[]>((r, x) => {
-      const on = ({ data: d }: MessageEvent) => { if (d.id !== id) return; if (d.note) { job.note = d.note; job.hear.forEach(f => f(d.note)); return } end(); d.words ? r(d.words) : x(new Error(/fetch|network|load/i.test(d.error) ? 'Connect to the internet once so Canwow can learn to listen.' : 'The words could not be made out.')) }
+      const on = ({ data: d }: MessageEvent) => { if (d.id !== id) return; if (d.note) { job.note = d.note; job.hear.forEach(f => f(d.note)); return } end(); d.words ? r(d.words) : x(new Error(/fetch|network|load/i.test(d.error) ? 'Connect to the internet once so Tintkite can learn to listen.' : 'The words could not be made out.')) }
       const bad = () => { end(); ear = null; x(new Error('The words could not be made out.')) }, end = () => { w.removeEventListener('message', on); w.removeEventListener('error', bad) }
       w.addEventListener('message', on); w.addEventListener('error', bad); w.postMessage({ id, pcm }, [pcm.buffer])
     })

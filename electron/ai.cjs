@@ -68,7 +68,7 @@ async function signIn() {
     const q = await back, id = q.get('client_id') ?? old; if (!id || (old && id !== old)) throw new Error('ChatGPT sign-in could not be verified'); S().clientId = id; save()
     const j = await token({ grant_type: 'authorization_code', client_id: id, code: q.get('code'), code_verifier: verifier, redirect_uri: uri }), who = await verify(j.id_token, id, nonce)
     if (!String(j.scope ?? q.get('scope') ?? '').split(' ').includes('chatgpt.tokens.use.direct')) throw new Error('Allow plan usage to design with ChatGPT')
-    S().chatgpt = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in ?? 3600) * 1000, name: who.email ?? who.name ?? 'Signed in' }; delete S().model; save(); return S().chatgpt.name
+    S().chatgpt = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in ?? 3600) * 1000, name: who.email ?? who.name ?? 'Signed in' }; delete S().model; offered = null; save(); return S().chatgpt.name
   } finally { pending = null; srv.close(); srv.closeAllConnections() }
 }
 let refreshing = null
@@ -77,16 +77,25 @@ async function access() {
   if (S().chatgpt.until - Date.now() < 60000) await (refreshing ??= token({ grant_type: 'refresh_token', client_id: S().clientId, refresh_token: S().chatgpt.refresh }).then(j => { Object.assign(S().chatgpt, { access: j.access_token, refresh: j.refresh_token ?? S().chatgpt.refresh, until: Date.now() + (j.expires_in ?? 3600) * 1000 }); save() }, e => { if (e.code === 'invalid_grant') { delete S().chatgpt; save(); throw new Error('Sign in to ChatGPT again') } throw e }).finally(() => { refreshing = null }))
   return S().chatgpt.access
 }
+/* The models this ChatGPT account may use, best first, as OpenAI lists them. Asked for again after each start and sign-in, never guessed. */
+let offered = null
+async function models(headers) {
+  const r = await fetch(API + '/models', { headers }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'ChatGPT did not answer. Try again.')
+  const l = (j.models ?? []).filter(m => m.visibility === 'list').map(m => m.slug).filter(Boolean); if (!l.length) throw new Error('This ChatGPT account has no models to design with'); return l
+}
+const refused = e => /model_not_found|model.{0,60}not supported/i.test(e ?? '')
 async function respond(body) {
-  const headers = { Authorization: 'Bearer ' + (await access()), 'Content-Type': 'application/json' }
-  if (!S().model) { const r = await fetch(API + '/models', { headers }), l = r.ok ? ((await r.json()).data ?? []).map(m => m.id ?? m.slug) : []; S().model = l.find(x => /^gpt-\d/.test(x)) ?? l[0] ?? 'gpt-6.3-astra' }
-  const r = await fetch(API + '/responses', { method: 'POST', headers, body: JSON.stringify({ ...body, model: S().model, store: false, stream: true }) })
+  const headers = { Authorization: 'Bearer ' + (await access()), 'Content-Type': 'application/json' }; offered ??= await models(headers)
+  for (;;) { const model = offered[0], r = await ask({ ...body, model }, headers); if (!refused(r.error)) return r; if (offered?.[0] === model) offered.shift(); if (!offered?.length) { offered = null; return r } }
+}
+async function ask(body, headers) {
+  const r = await fetch(API + '/responses', { method: 'POST', headers, body: JSON.stringify({ ...body, store: false, stream: true }) })
   if (!r.ok) { const j = await r.json().catch(() => ({})); return { status: r.status, error: [j.error?.code, j.error?.message].filter(Boolean).join(': ') || 'ChatGPT returned an error' } }
   let buf = '', out = null; const items = [], dec = new TextDecoder()
   for await (const c of r.body) { buf += dec.decode(c, { stream: true }).replace(/\r/g, ''); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const d = buf.slice(0, i).split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n'); buf = buf.slice(i + 2); if (!d || d === '[DONE]') continue; const e = JSON.parse(d); if (e.type === 'response.output_item.done') items.push(e.item); if (e.type === 'response.completed') out = e.response; if (e.type === 'response.failed' || e.type === 'response.incomplete' || e.type === 'error') { const x = e.response?.error ?? e.error ?? e; return { error: [x.code, x.message].filter(Boolean).join(': ') || 'ChatGPT stopped early' } } } }
   return out ? { status: 'completed', output: out.output?.length ? out.output : items } : { error: 'ChatGPT stopped early' }
 }
-async function signOut() { const c = S().chatgpt, id = S().clientId; delete S().chatgpt; save(); if (!c) return ''; try { const d = await (await fetch(AUTH + '/.well-known/openid-configuration')).json(), r = await fetch(d.revocation_endpoint, { method: 'POST', body: new URLSearchParams({ token: c.refresh, token_type_hint: 'refresh_token', client_id: id }) }); if (!r.ok) throw 0; return '' } catch { return 'Signed out here. You can also remove Tintkite in ChatGPT settings.' } }
+async function signOut() { const c = S().chatgpt, id = S().clientId; delete S().chatgpt; offered = null; save(); if (!c) return ''; try { const d = await (await fetch(AUTH + '/.well-known/openid-configuration')).json(), r = await fetch(d.revocation_endpoint, { method: 'POST', body: new URLSearchParams({ token: c.refresh, token_type_hint: 'refresh_token', client_id: id }) }); if (!r.ok) throw 0; return '' } catch { return 'Signed out here. You can also remove Tintkite in ChatGPT settings.' } }
 exports.start = () => {
   pass(); serve()
   // Only Tintkite's own page may use these channels.

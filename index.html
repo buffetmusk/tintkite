@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"/>
-<title>Canwow</title><link rel="icon" href="./icon.svg"/></head>
-<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<title>Canwow</title><link rel="icon" href="./icon.svg"/>
+<style>#splash{position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#0B6B4F;pointer-events:none;transition:opacity .28s}#splash.off{opacity:0}#splash svg{width:148px;overflow:visible}#splash path{stroke-dasharray:1;animation:draw .5s cubic-bezier(.3,0,.2,1) both}#splash circle{transform-box:fill-box;transform-origin:center;animation:pop .35s .4s cubic-bezier(.3,1.8,.5,1) both}@keyframes draw{from{stroke-dashoffset:1}}@keyframes pop{from{transform:scale(0)}}@media(prefers-reduced-motion:reduce){#splash *{animation:none!important}}</style></head>
+<body><div id="splash" aria-hidden="true"><svg viewBox="190 190 644 644"><path pathLength="1" d="M674.6 349.4A230 230 0 1 0 674.6 674.6" fill="none" stroke="#F4F6F4" stroke-width="150"/><circle cx="742" cy="512" r="75" fill="#F2B544"/></svg></div><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>

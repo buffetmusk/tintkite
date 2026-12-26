@@ -13,10 +13,10 @@ ipcMain.handle('files:take', async e => {
   const list = files; files = []; return Promise.all(list.map(async f => ({ name: path.basename(f), data: await fs.promises.readFile(f) })))
 })
 function open() {
-  const w = new BrowserWindow({ show: !process.env.CANWOW_HIDDEN, width: 1360, height: 860, minWidth: 420, minHeight: 600, autoHideMenuBar: true, backgroundColor: '#ffffff', webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') } })
+  const w = new BrowserWindow({ show: !process.env.CANWOW_HIDDEN, width: 1360, height: 860, minWidth: 420, minHeight: 600, autoHideMenuBar: true, backgroundColor: '#0B6B4F', webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') } })
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('canwow://app/')) e.preventDefault() })
-  ai.attach(w); w.loadURL('canwow://app/index.html'); return w
+  w.webContents.once('did-finish-load', () => setTimeout(() => !w.isDestroyed() && w.setBackgroundColor('#ffffff'), 1500)); ai.attach(w); w.loadURL('canwow://app/index.html'); return w
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', (_e, argv, cwd) => { add(argv.slice(1).map(a => path.resolve(cwd, a))); const w = BrowserWindow.getAllWindows()[0]; if (w) { if (w.isMinimized()) w.restore(); w.focus() } })

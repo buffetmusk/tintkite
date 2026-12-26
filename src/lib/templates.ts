@@ -37,7 +37,7 @@ export const TEMPLATES: Template[] = [
     text('The new app is out today', 90, 1660, 900, 56, '#1B1060', { textAlign: 'center', fontWeight: 600 }) ]]),
   t('recipe', 'Recipe card', 1080, 1350, ['#FFF9E8', [
     rect(0, 0, 1080, 560, '#F28C38'), circle(540, 420, 300, '#FFF9E8'), circle(540, 420, 240, '#C93A2B'), circle(470, 360, 50, '#F4C95D'), circle(610, 400, 38, '#F4C95D'), circle(530, 500, 44, '#5E8C4A'), circle(640, 510, 26, '#5E8C4A'),
-    text('Roast tomato soup', 80, 770, 920, 104, '#3A1A12', { fontFamily: 'Fraunces Variable', fontWeight: 700, textAlign: 'center' }),
+    text('Roast tomato soup', 80, 785, 920, 92, '#3A1A12', { fontFamily: 'Fraunces Variable', fontWeight: 700, textAlign: 'center' }),
     text('1 kg tomatoes\n1 red onion\n4 garlic cloves', 130, 960, 400, 40, '#3A1A12', { lineHeight: 1.5 }), text('Olive oil\nBasil\n500 ml stock', 610, 960, 360, 40, '#3A1A12', { lineHeight: 1.5 }),
     text('40 minutes, serves 4', 80, 1240, 920, 36, '#C93A2B', { textAlign: 'center', fontWeight: 600 }) ]]),
   t('deck', 'Pitch deck', 1920, 1080,

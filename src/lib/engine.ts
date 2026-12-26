@@ -146,6 +146,12 @@ export class Engine {
   /** Every page, laid out again for another size. */
   refit(w: number, h: number): Page[] { return this.doc.pages.map(p => ({ ...p, json: JSON.stringify(refitPage(JSON.parse(p.json), this.doc.w, this.doc.h, w, h)) })) }
   async resize(w: number, h: number, dpi = this.doc.dpi) { await this.queue(async () => this.endText()); return this.restore({ pages: this.refit(w, h), w, h, dpi }, this.page) }
+  /** Trim the page to one item, so a cropped photo exports without a border. */
+  fitPage() {
+    const o = this.active; if (!o || this.doc.pages.length > 1) return; const id = o.id, b = o.getBoundingRect(), w = Math.max(40, Math.round(b.width)), h = Math.max(40, Math.round(b.height)); this.canvas.discardActiveObject()
+    const d = JSON.parse(this.toJson()); d.objects.forEach((x: Obj) => { x.left -= b.left; x.top -= b.top })
+    return this.restore({ pages: [{ ...this.doc.pages[0], json: JSON.stringify(d) }], w, h, dpi: this.doc.dpi }).then(() => { const n = this.objects.find(x => x.id === id); if (n) this.select([n]) })
+  }
   /** Type an exact size. Pictures and groups keep their proportions, plain shapes stretch. */
   sizeTo(side: 'w' | 'h', n: number, keep: boolean) {
     const o = this.active; if (!o || o.locked) return; const c = o.getCenterPoint(), k = n / (side === 'w' ? o.getScaledWidth() : o.getScaledHeight())

@@ -20,7 +20,14 @@
         ]
       }
     ],
-    "icon": "build/icon.png"
+    "icon": "build/icon.png",
+    "fileAssociations": [
+      {
+        "ext": "canwow",
+        "name": "Canwow design",
+        "role": "Editor"
+      }
+    ]
   },
   "nsis": {
     "oneClick": false,
@@ -41,6 +48,37 @@
     "category": "public.app-category.graphics-design",
     "identity": "-",
     "hardenedRuntime": false,
-    "artifactName": "Canwow-${version}-${arch}.${ext}"
+    "artifactName": "Canwow-${version}-${arch}.${ext}",
+    "fileAssociations": [
+      {
+        "ext": "canwow",
+        "name": "Canwow design",
+        "role": "Editor",
+        "rank": "Owner"
+      },
+      {
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "gif",
+          "avif",
+          "bmp"
+        ],
+        "name": "Image",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "pdf",
+          "svg"
+        ],
+        "name": "Document",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

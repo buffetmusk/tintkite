@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { BarChart3, ChevronLeft, Image, LayoutTemplate, Palette, Pencil, Play, Plus, Redo2, Search, Shapes as ShapesI, SlidersHorizontal, Sparkles, Type, Undo2, Files, Maximize } from 'lucide-react'
 import { FORMATS, uid, type Doc, type Page } from '../lib/types'
 import { addVersion, putDoc, versions, type Version } from '../lib/db'
-import { Engine, isText, motionPlayer, newPage, thumb } from '../lib/engine'
+import { Engine, isImage, isText, motionPlayer, newPage, thumb } from '../lib/engine'
 import { contrast, fillFields, parseCsv, toHex } from '../lib/layout'
 import { exportDoc, type Kind } from '../lib/export'
 import { Btn, Modal, Num, pick, useApp } from './bits'
@@ -17,7 +17,7 @@ export function Editor({ doc, onExit, onOpen }: { doc: Doc; onExit: () => void; 
   const [panel, setPanel] = useState(''), [modal, setModal] = useState(''), [sheet, setSheet] = useState<'' | 'edit' | 'pages'>(''); useSyncExternalStore(e.subscribe, e.snapshot)
   useEffect(() => {
     const c = document.createElement('canvas'); stage.current!.appendChild(c); e.onSave = async d => { try { await putDoc(d) } catch (x) { toast('Could not save. Free up some space on this device.', true); throw x } }
-    e.mount(c, stage.current!).then(() => { setReady(true); host.engine = e; addVersion(structuredClone(doc)).catch(() => {}) }, x => { console.error(x); toast('This design could not be opened.') }); (window as any).canwow = e
+    e.mount(c, stage.current!).then(() => { setReady(true); host.engine = e; if (e.objects.length === 1 && isImage(e.objects[0]) && !e.objects[0].locked) e.select(e.objects); addVersion(structuredClone(doc)).catch(() => {}) }, x => { console.error(x); toast('This design could not be opened.') }); (window as any).canwow = e
     const hide = () => { if (document.visibilityState === 'hidden') { e.flush().catch(() => {}) } }; document.addEventListener('visibilitychange', hide)
     return () => { document.removeEventListener('visibilitychange', hide); if (host.engine === e) host.engine = null; e.dispose(); stage.current?.replaceChildren() }
   }, [])

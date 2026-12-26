@@ -9,6 +9,7 @@ npm run dev          # in the browser
 npm run desktop      # desktop app
 npm test             # unit tests
 npm run build && npm run e2e && node e2e/ai.mjs   # drives the real app
+node e2e/files.mjs   # opens files from Finder or File Explorer
 node e2e/desktop.mjs # photo search, background removal, restart (needs internet)
 npm run dist:win     # Windows installer, in release/
 npm run dist:mac     # Mac installers, in release/
